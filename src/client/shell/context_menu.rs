@@ -72,6 +72,16 @@ impl ClientContextMenuOverlay {
                 items.push(item("Close", Action::Close));
                 items
             }
+            ClientContextMenuTarget::AgentSection { up, down, .. } => {
+                let mut items = Vec::new();
+                if *up {
+                    items.push(item("Move group up", Action::AgentSectionUp));
+                }
+                if *down {
+                    items.push(item("Move group down", Action::AgentSectionDown));
+                }
+                items
+            }
             ClientContextMenuTarget::Pane {
                 source_pane_id,
                 has_manual_label,
@@ -197,6 +207,32 @@ impl ClientShellState {
             y,
             highlighted: 0,
         }));
+    }
+
+    /// Fork (chat menu): the menu of a section title in the agent sidebar. There is none where the
+    /// section cannot move: the pinned chats, or the only section.
+    pub(super) fn open_agent_section_context_menu(&mut self, pane_id: String, x: u16, y: u16) -> bool {
+        let ways = self
+            .snapshot
+            .as_deref()
+            .and_then(|snapshot| snapshot.agents.iter().find(|agent| agent.pane_id == pane_id))
+            .and_then(|agent| agent.tokens.iter().find(|(key, _)| key == "gmv"))
+            .map(|(_, value)| value.clone())
+            .unwrap_or_default();
+        if ways.is_empty() {
+            return false;
+        }
+        self.overlay = Some(ClientShellOverlay::ContextMenu(ClientContextMenuOverlay {
+            target: ClientContextMenuTarget::AgentSection {
+                pane_id,
+                up: ways.contains('u'),
+                down: ways.contains('d'),
+            },
+            x,
+            y,
+            highlighted: 0,
+        }));
+        true
     }
 
     /// Fork (chat menu): runs `~/.local/bin/chats --pane <pane_id> <args>` for one chat.
@@ -371,6 +407,15 @@ impl ClientShellState {
                     }
                 }
                 ClientContextMenuAction::Close => self.request_tab_close(tab_id, outcome),
+                _ => {}
+            },
+            ClientContextMenuTarget::AgentSection { pane_id, .. } => match action {
+                ClientContextMenuAction::AgentSectionUp => {
+                    self.run_chats_helper(&pane_id, &["section", "up"])
+                }
+                ClientContextMenuAction::AgentSectionDown => {
+                    self.run_chats_helper(&pane_id, &["section", "down"])
+                }
                 _ => {}
             },
         }

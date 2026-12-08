@@ -100,6 +100,10 @@ pub(super) fn render_agent_panel(
                 rect.height.saturating_sub(row.lead + row.trail),
             );
             hits.agents.push((own, row.pane_id.clone()));
+            if row.lead > 0 {
+                let title = Rect::new(rect.x, rect.y, rect.width, row.lead.min(rect.height));
+                hits.agent_sections.push((title, row.pane_id.clone()));
+            }
             render_agent_row(buffer, rect, row, config);
             if let Some(drag) = drag {
                 render_agent_drag(buffer, own, &row.pane_id, drag, config);

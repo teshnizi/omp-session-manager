@@ -26,6 +26,8 @@ This is an unofficial fork. It is not affiliated with or endorsed by herdr or om
 
   ![The same window with the menu of a pinned chat open](session-manager/screenshot-menu.png)
 
+- **Right click a group's title** to move the group up or down the list. The chats without a group
+  (CHATS) move the same way. PINNED stays on top.
 - **Drag a chat** onto another to move it into that section, and to that position where the section
   is ordered by hand.
 - **"+ new chat"** at the top of the list opens a tab in the folder of the chat in front and starts
@@ -77,13 +79,14 @@ Everything herdr does still works; its prefix key is `ctrl+b` and `ctrl+b ?` lis
 |Start a chat|Click "+ new chat"|
 |Open a chat|Click its row|
 |Pin, group, rename, close|Right click the row|
-|Reorder|Drag the row, or Move up and Move down in its menu|
+|Reorder chats|Drag the row, or Move up and Move down in its menu|
+|Reorder groups|Right click the group's title, or `[` and `]` in the keyboard menu|
 |Do the same from the keyboard, and change the sort order|`ctrl+b` then `m`|
 |Leave, with the chats still running|`ctrl+b` then `q`; `omp-sessions` attaches again|
 |See the tab bar|Collapse the sidebar with the « at its bottom|
 
 The `chats` command does the same from a shell: `chats list`, `chats pin`, `chats group <name>`,
-`chats sort recent|manual|needs-you|name`, `chats name restore` (every tab gets back the name it had
+`chats sort recent|manual|needs-you|name`, `chats section up|down` (moves the group of the chat it runs in), `chats name restore` (every tab gets back the name it had
 before it followed omp). `chats --help` lists the rest.
 
 Pins, groups, the sort order and the command "+ new chat" starts (`new_chat`, default `omp`) are

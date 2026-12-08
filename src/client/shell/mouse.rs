@@ -1864,6 +1864,21 @@ impl ClientShellState {
                     outcome.repaint = true;
                     return;
                 }
+                // Fork (chat menu): a section title has its own menu.
+                let section_pane_id = (!self.sidebar_collapsed)
+                    .then(|| {
+                        self.hits
+                            .agent_sections
+                            .iter()
+                            .find(|(rect, _)| super::contains(*rect, point))
+                            .map(|(_, pane_id)| pane_id.clone())
+                    })
+                    .flatten();
+                if let Some(pane_id) = section_pane_id {
+                    outcome.repaint |=
+                        self.open_agent_section_context_menu(pane_id, mouse.column, mouse.row);
+                    return;
+                }
                 let tab_id = self
                     .hits
                     .tabs

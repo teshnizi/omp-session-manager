@@ -9,8 +9,9 @@ herdr draws one sidebar entry per agent from named values ("tokens") that any pr
   label  the chat name, padded so the next column lines up
   tail   the status column: a spinner while the chat works, else a mark and the time since its last activity
   gap    a blank line below the last chat of a section
-  pin, mv, group  not drawn: whether the chat is pinned, whether it can be moved by hand, and its group.
-                  The chat menu of omp-sessions (the modified herdr) reads them to pick its items.
+  pin, mv, group, gmv  not drawn: whether the chat is pinned, whether it can be moved by hand, its group, and
+                  (on the first chat of a section) which way the section can move: "u", "d" or "ud".
+                  The menus of omp-sessions (the modified herdr) read them to pick their items.
 
 Tokens expire after TTL_MS, so a stopped daemon leaves an empty list, never a stale one.
 Pins, groups and the sort order are kept in STATE and changed with `chats menu` or the other subcommands.
@@ -50,6 +51,7 @@ SORTS = ["recent", "manual", "needs-you", "name"]
 SORT_WORDS = {"recent": "latest first", "manual": "tab bar order", "needs-you": "needs you first", "name": "by name"}
 STATUS_WORDS = {"working": "working", "blocked": "needs you", "done": "finished", "idle": "idle"}
 NEEDS_YOU = {"blocked": 0, "done": 1, "working": 2}
+UNGROUPED = ""  # the entry in the saved group order that stands for the chats without a group
 
 
 class HerdrError(Exception):
@@ -85,6 +87,8 @@ def load_state():
         state = {}
     state.setdefault("sort", SORTS[0])
     state.setdefault("groups", [])
+    if UNGROUPED not in state["groups"]:
+        state["groups"].append(UNGROUPED)
     state.setdefault("chats", {})
     state.setdefault("new_chat", "omp")
     return state
@@ -230,17 +234,24 @@ def layout(chats, state):
     pinned = [chat for chat in chats if chat["pinned"]]
     rest = [chat for chat in chats if not chat["pinned"]]
     used = {chat["group"] for chat in rest} - {None}
-    groups = [group for group in state["groups"] if group in used]
-    groups += sorted(used - set(groups))
-    sections = [("PINNED", sorted(pinned, key=manual))]  # pinned chats never move by themselves
-    for group in groups:
-        sections.append((group.upper(), sorted((chat for chat in rest if chat["group"] == group), key=by_mode)))
-    sections.append(("CHATS", sorted((chat for chat in rest if chat["group"] not in used), key=by_mode)))
-    titled = bool(pinned or groups)
+    order = [name for name in state["groups"] if name == UNGROUPED or name in used]
+    order += sorted(used - set(order))
+    sections = [("PINNED", None, sorted(pinned, key=manual))]  # pinned chats never move by themselves
+    for name in order:
+        if name == UNGROUPED:
+            members = [chat for chat in rest if chat["group"] not in used]
+        else:
+            members = [chat for chat in rest if chat["group"] == name]
+        if members:
+            sections.append(("CHATS" if name == UNGROUPED else name.upper(), name, sorted(members, key=by_mode)))
+    titled = bool(pinned or used)
+    last = len(sections) - 1
     rows = []
-    for title, members in sections:
+    for at, (title, name, members) in enumerate(sections):
+        # Which way the section can move: up, down, both or neither. The pinned chats stay on top.
+        ways = "" if name is None else ("u" if at > 1 else "") + ("d" if at < last else "")
         for index, chat in enumerate(members):
-            rows.append(dict(chat, section=title if titled else None, head=titled and index == 0,
+            rows.append(dict(chat, section=title if titled else None, sect=name, ways=ways, head=titled and index == 0,
                              movable=chat["pinned"] or mode == "manual"))
     for row, following in zip(rows, rows[1:] + [{"head": False}]):
         row["tail"] = following["head"]
@@ -313,6 +324,7 @@ def tokens(row, index, frame, now, width):
         "pin": "1" if row["pinned"] else None,
         "mv": "1" if row["movable"] else None,
         "group": row["group"],
+        "gmv": (row["ways"] or None) if row["head"] else None,
         "manual": "1" if row["manual"] else None,
     }
 
@@ -404,11 +416,12 @@ def set_group(chat, group):
     if group:
         entry["group"] = group
         if group not in state["groups"]:
-            state["groups"].append(group)
+            # A new group goes last, above the chats without a group while those are still at the bottom.
+            state["groups"].insert(len(state["groups"]) - (state["groups"][-1:] == [UNGROUPED]), group)
     else:
         entry.pop("group", None)
     used = {saved.get("group") for saved in state["chats"].values()}
-    state["groups"] = [name for name in state["groups"] if name in used]
+    state["groups"] = [name for name in state["groups"] if name == UNGROUPED or name in used]
     save_state(state)
 
 
@@ -461,6 +474,29 @@ def move(chat, step):
     if not 0 <= target < len(mates):
         return "Already at the %s of its section." % ("top" if step < 0 else "bottom")
     return place(row, mates[target], tabs, step > 0)
+
+
+def move_section(chat, step):
+    """Move the chat's section (its group, or the chats without one) above or below the next section;
+    returns a problem, if any. The pinned chats stay on top."""
+    state = load_state()
+    rows = layout(snapshot()[0], state)
+    row = next(row for row in rows if row["pane"] == chat["pane"])
+    if row["sect"] is None:
+        return "Pinned chats stay on top."
+    shown = []
+    for other in rows:
+        if other["sect"] is not None and other["sect"] not in shown:
+            shown.append(other["sect"])
+    target = shown.index(row["sect"]) + step
+    if not 0 <= target < len(shown):
+        return "That group is already at the %s." % ("top" if step < 0 else "bottom")
+    order = state["groups"] + [name for name in shown if name not in state["groups"]]
+    order.remove(row["sect"])
+    order.insert(order.index(shown[target]) + (step > 0), row["sect"])
+    state["groups"] = order
+    save_state(state)
+    return None
 
 
 def drop(row, onto, after):
@@ -570,8 +606,8 @@ def draw(screen, rows, current, state, note):
         at[len(out)] = row
     out += ["", "  \x1b[2m%s\x1b[0m" % note if note else "",
             "  \x1b[1m↑↓\x1b[0m choose   \x1b[1menter\x1b[0m open   \x1b[1mp\x1b[0m pin   \x1b[1mg\x1b[0m group",
-            "  \x1b[1mshift ↑↓\x1b[0m move   \x1b[1mr\x1b[0m rename   \x1b[1mx\x1b[0m close",
-            "  \x1b[1ms\x1b[0m sort order   \x1b[1mq\x1b[0m quit",
+            "  \x1b[1mshift ↑↓\x1b[0m move chat   \x1b[1m[ ]\x1b[0m move its group",
+            "  \x1b[1mr\x1b[0m rename   \x1b[1mx\x1b[0m close   \x1b[1ms\x1b[0m sort order   \x1b[1mq\x1b[0m quit",
             "  \x1b[2mMouse: click a star to pin, drag a chat to move it.\x1b[0m"]
     screen.write("\x1b[?25l\x1b[H\x1b[2J" + "\n".join(out))
     return at
@@ -620,12 +656,14 @@ def menu(pane):
                 note = move(current, -1) or ""
             elif key in ("move-down", "J"):
                 note = move(current, 1) or ""
+            elif key in ("[", "]"):
+                note = move_section(current, -1 if key == "[" else 1) or ""
             elif key == "p":
                 set_pin(current)
             elif key == "s":
                 set_sort(SORTS[(SORTS.index(state["sort"]) + 1) % len(SORTS)])
             elif key == "g":
-                known = ", ".join(state["groups"]) or "none yet"
+                known = ", ".join(name for name in state["groups"] if name) or "none yet"
                 screen.write("\n\n  \x1b[2mGroups: %s. Leave empty for no group.\x1b[0m\n" % known)
                 name = screen.line("Group for %s: " % current["name"])
                 if name is not None:
@@ -682,6 +720,8 @@ def main():
                                      "back the name it had before it followed omp").add_argument("what", choices=["auto", "restore"])
     commands.add_parser("appearance", help="tell every omp chat to read the terminal's colors again "
                                            "(run by omp-sessions)").add_argument("mode", choices=["light", "dark"])
+    commands.add_parser("section", help="move the chat's group (or the chats without one) up or down the "
+                                        "list").add_argument("way", choices=["up", "down"])
     args = parser.parse_args()
     if args.command == "daemon":
         return daemon()
@@ -711,6 +751,10 @@ def main():
         if args.target not in rows:
             sys.exit("No chat in pane %s." % args.target)
         problem = drop(rows[chat["pane"]], rows[args.target], args.side == "after")
+        if problem:
+            sys.exit(problem)
+    elif args.command == "section":
+        problem = move_section(chat, -1 if args.way == "up" else 1)
         if problem:
             sys.exit(problem)
     else:

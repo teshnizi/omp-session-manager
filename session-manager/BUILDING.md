@@ -13,6 +13,8 @@ Every changed file carries a comment starting with `Fork (`.
    Close, and "Use omp name" on a chat renamed by hand. A right click anywhere on the row opens it.
    Pin, move and group run `~/.local/bin/chats --pane <id> <verb>`; rename and close are herdr's own
    tab actions. The menu reads the `pin`, `mv`, `group` and `manual` tokens that `chats daemon` sets.
+   A section title has a menu too, on a right click: Move group up, Move group down, as far as the
+   `gmv` token of the section's first chat allows. They run `chats --pane <id> section up|down`.
 2. Chat rows can be dragged in the agent sidebar. The chat lands above the one it is dropped on when
    dragged up and below it when dragged down, where that section is ordered by hand (an arrow shows the
    side); dropped on a chat of a sorted section it only joins that section (a plus). The drop runs

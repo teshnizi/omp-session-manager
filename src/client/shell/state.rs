@@ -94,6 +94,8 @@ pub(super) struct ShellHitMap {
     pub(super) popup: Option<PaneHit>,
     pub(super) pane_splits: Vec<PaneSplitHit>,
     pub(super) agents: Vec<(Rect, String)>,
+    /// Fork (chat list): the title line above the first chat of a section, with that chat's pane.
+    pub(super) agent_sections: Vec<(Rect, String)>,
     pub(super) endpoint_agents: Vec<(Rect, ClientEndpointId, String)>,
     pub(super) agent_body: Rect,
     pub(super) agent_scrollbar: Rect,
@@ -563,6 +565,9 @@ pub(super) enum ClientContextMenuAction {
     AgentMoveUp,
     AgentMoveDown,
     AgentAutoName,
+    /// Fork (chat menu): actions of a section title in the agent sidebar.
+    AgentSectionUp,
+    AgentSectionDown,
 }
 
 #[derive(Debug)]
@@ -595,6 +600,13 @@ pub(super) enum ClientContextMenuTarget {
         group: String,
         /// Renamed by hand, so its name no longer follows the chat's name in omp (token `manual`).
         manual: bool,
+    },
+    /// Fork (chat menu): the title of a section in the agent sidebar (a group, or the chats without
+    /// one). `pane_id` is a chat of the section; `up` and `down` come from its `gmv` token.
+    AgentSection {
+        pane_id: String,
+        up: bool,
+        down: bool,
     },
 }
 
