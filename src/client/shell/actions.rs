@@ -270,41 +270,6 @@ impl ClientShellState {
         }
     }
 
-    /// Fork (chat menu): invokes the popup command described as [`super::AGENT_MENU_COMMAND`] with the
-    /// given pane as its target. The server focuses that pane before it runs the command, so the menu
-    /// opens on the clicked chat. Returns false when the config has no such command.
-    pub(super) fn open_agent_menu(&mut self, pane_id: &str, outcome: &mut ClientShellInput) -> bool {
-        let Some(command_id) = self.snapshot.as_deref().and_then(|snapshot| {
-            snapshot
-                .commands
-                .iter()
-                .find(|command| {
-                    command.action == crate::protocol::ClientShellCommandAction::Popup
-                        && command.description.as_deref() == Some(super::AGENT_MENU_COMMAND)
-                })
-                .map(|command| command.command_id.clone())
-        }) else {
-            return false;
-        };
-        let params = crate::api::schema::CommandInvokeParams {
-            command_id,
-            workspace_id: None,
-            tab_id: None,
-            pane_id: Some(pane_id.to_owned()),
-            selection: None,
-        };
-        self.popup_pending = true;
-        self.popup_pending_deadline = None;
-        if !self.push_endpoint_method_with_kind(
-            crate::api::schema::Method::CommandInvoke(params),
-            PendingEndpointKind::PopupCommand,
-            outcome,
-        ) {
-            self.popup_pending = false;
-        }
-        true
-    }
-
     pub(super) fn request_selection_copy(&mut self, outcome: &mut ClientShellInput, live: bool) {
         let Some(selection) = self.selection.as_ref() else {
             return;

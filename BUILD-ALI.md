@@ -1,0 +1,23 @@
+# Local build of herdr (branch `ali`)
+
+Changes on top of the release tag, all in the client (the screen), none in the server:
+
+1. A chat row in the agent sidebar has a menu: Pin or Unpin, Move up, Move down, Group..., Rename,
+   Close. A left click on the row's status column (its last 10 cells) or a right click anywhere on the
+   row opens it. Pin, move and group run `~/.local/bin/chats --pane <id> <verb>`; rename and close are
+   herdr's own tab actions. The menu reads the `pin`, `mv` and `group` tokens that `chats daemon` sets.
+2. With a single space, the spaces list is reduced to its "new / menu" row and the agent list takes
+   the rest of the sidebar. A second space brings the list back.
+
+Rebuild and install (the rename keeps a running herdr-chats alive):
+
+    export PATH="$HOME/.cargo/bin:$PATH" ZIG="$HOME/.local/share/zig-0.16.0/zig"
+    export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk
+    cargo build --release --locked
+    cp target/release/herdr ~/.local/bin/.herdr-chats.new && mv -f ~/.local/bin/.herdr-chats.new ~/.local/bin/herdr-chats
+
+Moving to a newer herdr: `git fetch --tags && git rebase vX.Y.Z`, then rebuild. The client and the
+server must share a protocol version, so update the Homebrew herdr to the same release.
+
+If the Zig step fails to download `translate_c` (codeberg.org down), fetch it from a mirror once; the
+pinned hash is checked: `cd vendor/libghostty-vt && zig fetch <tarball url of the same commit>`.

@@ -27,9 +27,16 @@ pub(crate) struct AgentPanelEntry {
     pub tokens: std::collections::HashMap<String, String>,
 }
 
+/// Fork (chat list): the split ratio that shrinks the spaces section to its footer row ("new", "menu").
+/// The sidebar uses it while there is a single space, where the list offers nothing to pick.
+pub(crate) const SIDEBAR_SPACES_FOOTER_ONLY: f32 = 0.0;
+
 fn sidebar_section_heights(total_height: u16, split_ratio: f32) -> (u16, u16) {
     if total_height == 0 {
         return (0, 0);
+    }
+    if split_ratio <= SIDEBAR_SPACES_FOOTER_ONLY {
+        return (1, total_height - 1);
     }
     if total_height < 6 {
         let workspace_height = total_height.div_ceil(2);
@@ -67,7 +74,7 @@ pub(crate) fn expanded_sidebar_sections(area: Rect, split_ratio: f32) -> (Rect, 
 
 pub(crate) fn sidebar_section_divider_rect(area: Rect, split_ratio: f32) -> Rect {
     let content = Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height);
-    if content.width == 0 || content.height < 6 {
+    if content.width == 0 || content.height < 6 || split_ratio <= SIDEBAR_SPACES_FOOTER_ONLY {
         return Rect::default();
     }
 

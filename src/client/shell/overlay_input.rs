@@ -980,6 +980,12 @@ impl ClientShellState {
                     label: Some(trimmed.to_owned()),
                 },
             )),
+            ClientRenameTarget::AgentGroup { pane_id } => {
+                // "-" is the helper's word for no group.
+                let group = if trimmed.is_empty() { "-" } else { trimmed };
+                self.run_chats_helper(&pane_id, &["group", group]);
+                None
+            }
         };
         if let Some(method) = method {
             self.push_endpoint_method(method, outcome);

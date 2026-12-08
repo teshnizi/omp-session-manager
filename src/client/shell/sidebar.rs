@@ -211,22 +211,34 @@ pub(crate) fn render_sidebar(
     } else {
         Rect::new(area.right().saturating_sub(1), area.y, 1, area.height)
     };
-    let (workspace_area, detail_area) =
-        crate::ui::expanded_sidebar_sections(area, state.sidebar_section_split);
-    hits.sidebar_section_divider =
-        crate::ui::sidebar_section_divider_rect(area, state.sidebar_section_split);
-    put_text(
-        buffer,
-        workspace_area.x,
-        workspace_area.y,
-        workspace_area.width,
-        " spaces",
-        Style::default()
-            .fg(palette.overlay0)
-            .add_modifier(Modifier::BOLD),
-    );
+    // Fork (chat list): with a single space, the spaces section is only its footer row and the agent
+    // list takes the rest of the sidebar.
+    let single_space = snapshot.workspaces.len() <= 1;
+    let section_split = if single_space {
+        crate::ui::SIDEBAR_SPACES_FOOTER_ONLY
+    } else {
+        state.sidebar_section_split
+    };
+    let (workspace_area, detail_area) = crate::ui::expanded_sidebar_sections(area, section_split);
+    hits.sidebar_section_divider = crate::ui::sidebar_section_divider_rect(area, section_split);
+    if !single_space {
+        put_text(
+            buffer,
+            workspace_area.x,
+            workspace_area.y,
+            workspace_area.width,
+            " spaces",
+            Style::default()
+                .fg(palette.overlay0)
+                .add_modifier(Modifier::BOLD),
+        );
+    }
 
-    let entries = workspace_entries(snapshot, state.collapsed_groups);
+    let entries = if single_space {
+        Vec::new()
+    } else {
+        workspace_entries(snapshot, state.collapsed_groups)
+    };
     let body = Rect::new(
         workspace_area.x,
         workspace_area.y.saturating_add(WORKSPACE_HEADER_ROWS),

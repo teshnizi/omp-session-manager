@@ -46,6 +46,26 @@ impl ClientContextMenuOverlay {
                 item("Rename", Action::Rename),
                 item("Close", Action::Close),
             ],
+            ClientContextMenuTarget::Agent {
+                pinned, movable, ..
+            } => {
+                let mut items = vec![item(
+                    if *pinned { "Unpin" } else { "Pin" },
+                    Action::AgentPin,
+                )];
+                if *movable {
+                    items.extend([
+                        item("Move up", Action::AgentMoveUp),
+                        item("Move down", Action::AgentMoveDown),
+                    ]);
+                }
+                items.extend([
+                    item("Group...", Action::AgentGroup),
+                    item("Rename", Action::Rename),
+                    item("Close", Action::Close),
+                ]);
+                items
+            }
             ClientContextMenuTarget::Pane {
                 source_pane_id,
                 has_manual_label,
@@ -142,6 +162,57 @@ impl ClientShellState {
         }));
     }
 
+    /// Fork (chat menu): the menu of a chat row in the agent sidebar.
+    pub(super) fn open_agent_context_menu(&mut self, pane_id: String, x: u16, y: u16) {
+        let Some(agent) = self
+            .snapshot
+            .as_deref()
+            .and_then(|snapshot| snapshot.agents.iter().find(|agent| agent.pane_id == pane_id))
+        else {
+            return;
+        };
+        let token = |name: &str| {
+            agent
+                .tokens
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.clone())
+        };
+        self.overlay = Some(ClientShellOverlay::ContextMenu(ClientContextMenuOverlay {
+            target: ClientContextMenuTarget::Agent {
+                tab_id: agent.tab_id.clone(),
+                pinned: token("pin").is_some(),
+                movable: token("mv").is_some(),
+                group: token("group").unwrap_or_default(),
+                pane_id,
+            },
+            x,
+            y,
+            highlighted: 0,
+        }));
+    }
+
+    /// Fork (chat menu): runs `~/.local/bin/chats --pane <pane_id> <args>`, the helper that keeps pins,
+    /// groups and the chat order. The sidebar follows once the helper's daemon sees the change.
+    pub(super) fn run_chats_helper(&mut self, pane_id: &str, args: &[&str]) {
+        let Some(home) = std::env::var_os("HOME") else {
+            return;
+        };
+        let spawned = std::process::Command::new(std::path::Path::new(&home).join(".local/bin/chats"))
+            .arg("--pane")
+            .arg(pane_id)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        match spawned {
+            // Reap it off the UI thread; the helper finishes in well under a second.
+            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+            Err(error) => self.set_endpoint_error(&format!("chats helper did not start: {error}")),
+        }
+    }
+
     pub(super) fn open_pane_context_menu(&mut self, pane_id: String, x: u16, y: u16) {
         let Some(snapshot) = self.snapshot.as_deref() else {
             return;
@@ -213,6 +284,44 @@ impl ClientShellState {
                 action,
                 outcome,
             ),
+            ClientContextMenuTarget::Agent {
+                pane_id,
+                tab_id,
+                group,
+                ..
+            } => match action {
+                ClientContextMenuAction::AgentPin => self.run_chats_helper(&pane_id, &["pin"]),
+                ClientContextMenuAction::AgentMoveUp => self.run_chats_helper(&pane_id, &["up"]),
+                ClientContextMenuAction::AgentMoveDown => {
+                    self.run_chats_helper(&pane_id, &["down"])
+                }
+                ClientContextMenuAction::AgentGroup => {
+                    self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
+                        title: "group (empty for none)",
+                        input: TextEditor::new(&group, group.is_empty()),
+                        target: ClientRenameTarget::AgentGroup { pane_id },
+                    }));
+                }
+                ClientContextMenuAction::Rename => {
+                    let tab = self
+                        .snapshot
+                        .as_deref()
+                        .and_then(|snapshot| snapshot.tabs.iter().find(|tab| tab.tab_id == tab_id));
+                    if let Some(tab) = tab {
+                        self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
+                            title: "rename tab",
+                            input: TextEditor::new(&tab.label, false),
+                            target: ClientRenameTarget::Tab {
+                                tab_id,
+                                auto_name: !tab.custom_label,
+                                original_name: tab.label.clone(),
+                            },
+                        }));
+                    }
+                }
+                ClientContextMenuAction::Close => self.request_tab_close(tab_id, outcome),
+                _ => {}
+            },
         }
         outcome.repaint = true;
     }

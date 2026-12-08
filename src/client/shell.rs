@@ -130,11 +130,9 @@ fn contains(rect: Rect, point: (u16, u16)) -> bool {
         && point.1 < rect.bottom()
 }
 
-/// Fork (chat menu): the popup command with this description opens when the status column of a chat in
-/// the agent sidebar is clicked. It is the `[[keys.command]]` entry with the same description.
-const AGENT_MENU_COMMAND: &str = "chat menu";
-/// Fork (chat menu): cells at the right end of a sidebar chat row that open the menu: the status
-/// column, the separator before it and the sidebar margin. The rest of the row still focuses the chat.
+/// Fork (chat menu): cells at the right end of a sidebar chat row where a left click opens the chat's
+/// menu: the status column, the separator before it and the sidebar margin. The rest of the row still
+/// focuses the chat; a right click opens the menu anywhere on the row.
 const AGENT_MENU_COLUMNS: u16 = 10;
 
 fn in_agent_menu_zone(rect: Rect, point: (u16, u16)) -> bool {

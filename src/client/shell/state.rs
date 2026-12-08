@@ -315,6 +315,10 @@ pub(super) enum ClientRenameTarget {
     Pane {
         pane_id: String,
     },
+    /// Fork (chat menu): the group of a chat, kept by the `chats` helper.
+    AgentGroup {
+        pane_id: String,
+    },
 }
 
 #[derive(Debug)]
@@ -525,6 +529,11 @@ pub(super) enum ClientContextMenuAction {
     Zoom,
     ToggleRightClickPassthrough,
     ClosePane,
+    /// Fork (chat menu): actions of a chat row in the agent sidebar.
+    AgentPin,
+    AgentGroup,
+    AgentMoveUp,
+    AgentMoveDown,
 }
 
 #[derive(Debug)]
@@ -546,6 +555,15 @@ pub(super) enum ClientContextMenuTarget {
         source_pane_id: Option<String>,
         has_manual_label: bool,
         right_click_passthrough: bool,
+    },
+    /// Fork (chat menu): a chat row in the agent sidebar. `pinned`, `movable` and `group` come from
+    /// the `pin`, `mv` and `group` tokens the `chats` helper sets on the pane.
+    Agent {
+        pane_id: String,
+        tab_id: String,
+        pinned: bool,
+        movable: bool,
+        group: String,
     },
 }
 
