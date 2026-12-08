@@ -1,0 +1,32 @@
+# omp-session-manager: begin (install.sh replaces everything down to the matching "end" line on update)
+
+# Agent list, drawn from values the `chats` daemon sets on each chat: a title above the first chat of a
+# section, then one line per chat: its name, and a status column on the right. The status column is orange
+# while the chat works (a spinner), green when it finished, red when it needs you, grey with the time since
+# its last activity otherwise. herdr puts the " · " between the two. A blank line ends each section.
+# If the list is empty, the daemon is not running: see ~/Library/Logs/omp-session-manager.log.
+[ui.sidebar.agents]
+row_gap = 0
+rows = [
+  [{ token = "$ghead", fg = "#8c8fa1" }],
+  ["$label", { token = "$tail", fg = "#df8e1d", rules = [
+    { contains = "✓", fg = "#40a02b" },
+    { contains = "●", fg = "#d20f39", bold = true },
+    { contains = "m", fg = "#8c8fa1" },
+    { contains = "h", fg = "#8c8fa1" },
+    { contains = "d", fg = "#8c8fa1" },
+    { contains = "now", fg = "#8c8fa1" },
+  ] }],
+  ["$gap"],
+]
+
+# ctrl+b then m: the chat menu for the keyboard. Lists every chat; pin, group, move, rename, close, sort order.
+[[keys.command]]
+key = "prefix+m"
+type = "popup"
+command = "/usr/bin/python3 $HOME/.local/bin/chats menu"
+description = "chat menu"
+width = 58
+height = 28
+
+# omp-session-manager: end

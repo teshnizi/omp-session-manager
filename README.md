@@ -1,85 +1,122 @@
-# herdr
+# OMP Session Manager
 
+A chat list for [omp](https://github.com/can1357/oh-my-pi) sessions in the terminal: every session you have
+open is one row in a sidebar, with its name, whether it is working, finished or waiting for you, and
+how long ago it last did something. Pin the ones you care about, group the rest, drag to reorder.
 
-<p align="center">
-  <img src="assets/logo.png" alt="herdr" width="100" />
-</p>
+![The sidebar: pinned chats, two groups and the rest, each with its status](session-manager/screenshot.png)
 
-<p align="center">
-  <a href="https://herdr.dev">herdr.dev</a> · <a href="#install">install</a> · <a href="https://herdr.dev/docs/quick-start/">quick start</a> · <a href="https://herdr.dev/docs/">docs</a>
-</p>
+It is [herdr](https://github.com/herdrdev/herdr) (a terminal workspace manager for coding agents) with
+a changed sidebar, plus a small helper that fills it. The sessions run inside herdr's server, so they
+keep running when you close the window, and you can attach again later.
 
-<p align="center">
-  English · <a href="README.zh-CN.md">简体中文</a>
-</p>
+This is an unofficial fork. It is not affiliated with or endorsed by herdr or omp.
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-666666?labelColor=333333" alt="Apache 2.0 license" /></a>
-  <a href="https://github.com/herdrdev/herdr/releases"><img src="https://img.shields.io/github/downloads/herdrdev/herdr/total?labelColor=333333&color=666666" alt="total GitHub release downloads" /></a>
-  <a href="https://github.com/herdrdev/herdr/stargazers"><img src="https://img.shields.io/github/stars/herdrdev/herdr?labelColor=333333&color=666666&logo=github" alt="GitHub stars" /></a>
-  <a href="https://github.com/herdrdev/herdr/releases/latest"><img src="https://img.shields.io/github/v/release/herdrdev/herdr?label=release&labelColor=333333&color=666666" alt="latest stable release" /></a>
-  <a href="https://formulae.brew.sh/formula/herdr"><img src="https://img.shields.io/homebrew/v/herdr?label=homebrew&labelColor=333333&color=666666" alt="Homebrew version" /></a>
-  <a href="https://x.com/herdrdev"><img src="https://img.shields.io/badge/follow-%40herdrdev-000000?logo=x&logoColor=white" alt="follow @herdrdev on X" /></a>
-</p>
+## What you get
 
----
+- **One row per chat**, named after the chat's title in omp (its icon and title, without the short
+  code). A tab you rename by hand keeps your name.
+- **A status column**: a spinner while the chat works, a green ✓ when it finished and you have not
+  looked yet, a red ● when it waits for you, else the time since its last activity (`12m`, `2h`, `3d`).
+- **Sections**: PINNED on top, then your groups, then CHATS. Unpinned chats sort latest first; other
+  orders are tab order, needs you first, and by name.
+- **Right click a chat** for its menu: Pin or Unpin, Group..., Rename, Close, plus Move up and Move
+  down where the section is ordered by hand, and Use omp name on a chat you renamed.
 
-https://github.com/user-attachments/assets/043ec09f-4bdd-41d5-aee0-8fda6b83e267
+  ![The menu of a chat](session-manager/screenshot-menu.png)
 
-**the runtime your coding agents live on.**
+- **Drag a chat** onto another to move it into that section, and to that position where the section
+  is ordered by hand.
+- **"+ new chat"** at the top of the list opens a tab in the folder of the chat in front and starts
+  `omp` in it.
+- **More room**: the tab bar is hidden while the sidebar is open (the list replaces it), and with a
+  single space the spaces list shrinks to one row.
 
-- **detach without stopping work** — herdr keeps terminals running in a background server when you close the client or lose your SSH connection. after a server or machine restart, herdr restores the saved layout and can resume supported agent sessions; the original processes do not survive. [session state →](https://herdr.dev/docs/session-state/)
-- **several machines, one window** — keep local work and saved ssh machines together, with a combined agent list and independent reconnects. [remote machines →](https://herdr.dev/docs/connecting-machines/)
-- **never hunt for the stuck one** — every pane is marked working, blocked, or idle. when an agent stops and needs an answer, herdr says so.
-- **agent-native** — agents drive herdr through the cli and socket api: they can spawn panes, prompt each other, and wait until another agent is genuinely blocked. [agent skill →](https://herdr.dev/docs/agent-skill/)
-- **runs what you already run** — claude code, codex, cursor, opencode, grok and the rest. herdr doesn't wrap or replace them; it owns their terminals.
-- **keyboard and mouse, both first-class** — tmux-style prefix keys *and* click, drag, split. pick per moment, not per tool.
-- **plugins** — extend panes and workflows. [browse the marketplace →](https://herdr.dev/plugins/)
-- **one rust binary, no electron** — runs in whatever terminal you already use.
+## Requirements
 
----
+- macOS on Apple silicon for the ready-built program. Other machines: [build from
+  source](session-manager/BUILDING.md), not tried.
+- omp.
+- Apple's command line tools (`xcode-select --install`): the helper runs on their Python 3.9.
+- A terminal that reports mouse clicks. Tried in Terminal.app only.
 
-## install
+## Install
 
-```bash
-curl -fsSL https://herdr.dev/install.sh | sh
-```
+    curl -fsSL https://raw.githubusercontent.com/teshnizi/omp-session-manager/main/session-manager/install.sh | bash
 
-or `brew install herdr` · `mise use -g herdr` · windows: `powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"` · [endpoint-protected Windows](https://herdr.dev/docs/windows-beta/) · [binaries](https://github.com/herdrdev/herdr/releases)
+Then start it:
 
-then start it where the work lives:
+    omp-sessions
 
-```bash
-herdr
-```
+The installer puts two commands in `~/.local/bin` (`omp-sessions`, the modified herdr, and `chats`,
+the helper), appends a marked block with the sidebar rows to `~/.config/herdr/config.toml` (your
+file is saved first as `config.toml.before-omp-session-manager`), starts a background job that keeps
+`chats daemon` running, and installs herdr's omp integration if it is missing. Running it again
+updates everything in place.
 
-run your agents, split panes, walk away. `ctrl+b q` detaches, `herdr` reattaches. [quick start →](https://herdr.dev/docs/quick-start/)
+- `--no-service` skips the background job. Run `chats daemon` yourself, or the list stays empty.
+- `--omp-extras` also installs two optional omp files, described below.
 
-## docs
+To pass an option through curl: `curl -fsSL <the URL above> | bash -s -- --omp-extras`.
 
-everything lives at [herdr.dev/docs](https://herdr.dev/docs/): [quick start](https://herdr.dev/docs/quick-start/) · [concepts](https://herdr.dev/docs/concepts/) · [supported agents](https://herdr.dev/docs/agents/) · [keyboard](https://herdr.dev/docs/keyboard/) · [configuration](https://herdr.dev/docs/configuration/) · [session state](https://herdr.dev/docs/session-state/) · [connecting machines](https://herdr.dev/docs/connecting-machines/) · [remote](https://herdr.dev/docs/persistence-remote/) · [integrations](https://herdr.dev/docs/integrations/) · [plugins](https://herdr.dev/docs/plugins/) · [socket api](https://herdr.dev/docs/socket-api/)
+If you already use herdr: `omp-sessions` reads the same config and talks to the same server as a
+stock herdr 0.9.3, so you can attach it to sessions that are already running. A config that already
+sets `[ui.sidebar.agents]` is left alone, and the installer tells you what to paste.
 
-## thanks
+## Use
 
-every past sponsor and backer is listed in [SPONSORS.md](./SPONSORS.md) — thank you 🐑
+Everything herdr does still works; its prefix key is `ctrl+b` and `ctrl+b ?` lists the keys.
 
-enterprise / partnership: hey@herdr.dev
+|To|Do|
+|---|---|
+|Start a chat|Click "+ new chat"|
+|Open a chat|Click its row|
+|Pin, group, rename, close|Right click the row|
+|Reorder|Drag the row, or Move up and Move down in its menu|
+|Do the same from the keyboard, and change the sort order|`ctrl+b` then `m`|
+|Leave, with the chats still running|`ctrl+b` then `q`; `omp-sessions` attaches again|
+|See the tab bar|Collapse the sidebar with the « at its bottom|
 
-## agent instructions
+The `chats` command does the same from a shell: `chats list`, `chats pin`, `chats group <name>`,
+`chats sort recent|manual|needs-you|name`, `chats name restore` (every tab gets back the name it had
+before it followed omp). `chats --help` lists the rest.
 
-if you are an ai agent helping with this repository, read [`AGENTS.md`](./AGENTS.md) before making changes and read [`CONTRIBUTING.md`](./CONTRIBUTING.md) before opening issues or PRs.
+Pins, groups, the sort order and the command "+ new chat" starts (`new_chat`, default `omp`) are
+kept in `~/.config/chats/state.json`.
 
-## development
+## Optional omp extras
 
-```bash
-git clone https://github.com/herdrdev/herdr
-cd herdr
-cargo build --release
+`--omp-extras` copies two files into `~/.omp/agent`, each only if you do not have one already:
 
-just test        # unit tests
-just check       # formatting, tests, and maintenance checks
-```
+- `extensions/quiet-tool-rows.ts` draws each tool call as one line, the tool's name in blue and what
+  it is doing in grey. It needs two omp settings (`/settings`): Tool Activity set to Concise, and
+  Extension Transcript Presenters turned on. The rows lose their clock and duration.
+- `TITLE_SYSTEM.md` makes omp name new chats in 2 to 4 words, so the names fit the sidebar.
 
-## license
+Both apply to chats started afterwards.
 
-Herdr is licensed under the [Apache License 2.0](LICENSE).
+## Limits
+
+- A tab without an agent in it is not in the list. With the sidebar open the tab bar is hidden, so
+  collapse the sidebar to reach such a tab.
+- The list is drawn from values the `chats` daemon sets every second or so. If the list is empty, the
+  daemon is not running: see `~/Library/Logs/omp-session-manager.log`.
+- Built on herdr 0.9.3. It does not update itself; run the installer again for a newer release.
+- The ready-built program is not signed with an Apple developer ID. Installed with the command
+  above it runs as is; a copy downloaded with a browser is quarantined by macOS until you clear it
+  (`xattr -d com.apple.quarantine <file>`).
+
+## Uninstall
+
+    curl -fsSL https://raw.githubusercontent.com/teshnizi/omp-session-manager/main/session-manager/uninstall.sh | bash
+
+Removes the two commands, the background job and the block in herdr's config. It keeps
+`~/.config/chats/state.json` and herdr's own files.
+
+## What is changed, and the license
+
+herdr is Apache-2.0, and so is this fork ([LICENSE](LICENSE)). The changes are in herdr's client only
+and are listed in [session-manager/BUILDING.md](session-manager/BUILDING.md); every changed file
+carries a comment starting with `Fork (`. herdr's own README is kept as
+[README.herdr.md](README.herdr.md). Everything this fork adds outside herdr's source is in
+[session-manager/](session-manager/).

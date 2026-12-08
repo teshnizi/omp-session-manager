@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Keeps `chats daemon` running for the logged-in user. install.sh replaces __HOME__. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.omp-session-manager.chats</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>__HOME__/.local/bin/chats</string>
+    <string>daemon</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>5</integer>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/omp-session-manager.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/omp-session-manager.log</string>
+</dict>
+</plist>

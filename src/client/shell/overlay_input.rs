@@ -981,7 +981,7 @@ impl ClientShellState {
                 },
             )),
             ClientRenameTarget::AgentGroup { pane_id } => {
-                // "-" is the helper's word for no group.
+                // Fork (chat menu): the group goes to the chats helper; "-" is its word for no group.
                 let group = if trimmed.is_empty() { "-" } else { trimmed };
                 self.run_chats_helper(&pane_id, &["group", group]);
                 None

@@ -205,6 +205,7 @@ impl ClientShellState {
             ),
             _ => (None, None),
         };
+        // Fork (chat list): the chat being dragged in the agent sidebar, for the renderer.
         let agent_drag = match &self.chrome_drag {
             Some(ClientChromeDrag::Agent { pane_id, drop }) => {
                 Some(super::agent_sidebar::AgentDragView {

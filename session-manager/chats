@@ -1,0 +1,709 @@
+#!/usr/bin/python3
+"""chats: a pinned, grouped chat list for herdr's agent sidebar.
+
+herdr draws one sidebar entry per agent from named values ("tokens") that any program may set on a pane.
+`chats daemon` owns these and keeps them current:
+
+  ord    position in the list; the sidebar is sorted by it
+  ghead  the section title (PINNED, a group name, CHATS), on the first chat of a section only
+  label  the chat name, padded so the next column lines up
+  tail   the status column: a spinner while the chat works, else a mark and the time since its last activity
+  gap    a blank line below the last chat of a section
+  pin, mv, group  not drawn: whether the chat is pinned, whether it can be moved by hand, and its group.
+                  The chat menu of omp-sessions (the modified herdr) reads them to pick its items.
+
+Tokens expire after TTL_MS, so a stopped daemon leaves an empty list, never a stale one.
+Pins, groups and the sort order are kept in STATE and changed with `chats menu` or the other subcommands.
+STATE also holds `new_chat`, the command `chats new` types into the tab it opens.
+The daemon also names each chat's tab after the chat's name in omp; see follow_names.
+The rows that show the tokens are in ~/.config/herdr/config.toml under [ui.sidebar.agents].
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import socket
+import sys
+import time
+import unicodedata
+
+SOCK = os.environ.get("HERDR_SOCKET_PATH") or os.path.expanduser("~/.config/herdr/herdr.sock")
+STATE = os.path.expanduser("~/.config/chats/state.json")
+HERDR_CONFIG = os.path.expanduser("~/.config/herdr/config.toml")
+HERDR_PREFS = os.path.expanduser("~/.local/state/herdr/client-shell/local-*.json")
+SOURCE = "user:chats"
+TTL_MS = 6000
+FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+MARK = {"blocked": "●", "done": "✓"}  # config.toml colors the status column by the mark it contains
+PAD = "\u2800"  # a blank cell herdr does not trim, unlike a space
+EDGE = 3  # sidebar cells herdr keeps for its own margins and the divider
+TAIL = 5  # width of the status column: a mark, a space and a time such as "24h"
+MAX_NAME = 40  # cells of an omp chat name kept as the tab's name
+# omp's terminal title: "π", a separator or a spinner, then the name: an icon, a short code and a title,
+# as in "π > 🚀 DEPLOY: Ship release checklist". The groups are the icon (optional) and the title.
+OMP_TITLE = re.compile(r"^π\s+\S+\s+(?:([^\w\s]\S*)\s+)?[A-Z0-9][A-Z0-9_-]{1,9}: (\S.*)$")
+SORTS = ["recent", "manual", "needs-you", "name"]
+SORT_WORDS = {"recent": "latest first", "manual": "tab bar order", "needs-you": "needs you first", "name": "by name"}
+STATUS_WORDS = {"working": "working", "blocked": "needs you", "done": "finished", "idle": "idle"}
+NEEDS_YOU = {"blocked": 0, "done": 1, "working": 2}
+
+
+class HerdrError(Exception):
+    pass
+
+
+def call(method, params=None):
+    """One request to herdr. The server answers one request per connection."""
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    conn.settimeout(3)
+    try:
+        conn.connect(SOCK)
+        conn.sendall((json.dumps({"id": "chats", "method": method, "params": params or {}}) + "\n").encode())
+        reply = bytearray()
+        while not reply.endswith(b"\n"):
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            reply += chunk
+    finally:
+        conn.close()
+    answer = json.loads(bytes(reply))
+    if "error" in answer:
+        raise HerdrError("%s: %s" % (method, answer["error"].get("message", answer["error"])))
+    return answer["result"]
+
+
+def load_state():
+    try:
+        with open(STATE) as handle:
+            state = json.load(handle)
+    except FileNotFoundError:
+        state = {}
+    state.setdefault("sort", SORTS[0])
+    state.setdefault("groups", [])
+    state.setdefault("chats", {})
+    state.setdefault("new_chat", "omp")
+    return state
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    scratch = STATE + ".tmp"
+    with open(scratch, "w") as handle:
+        json.dump(state, handle, indent=2, ensure_ascii=False)
+    os.replace(scratch, STATE)
+
+
+def state_mtime():
+    try:
+        return os.stat(STATE).st_mtime
+    except OSError:
+        return None
+
+
+def sidebar_width():
+    """Cells across herdr's sidebar: where it was dragged to, else the configured width."""
+    try:
+        with open(max(glob.glob(HERDR_PREFS), key=os.path.getmtime)) as handle:
+            dragged = json.load(handle).get("sidebar_width")
+        if dragged:
+            return int(dragged)
+    except (OSError, ValueError):
+        pass
+    try:
+        with open(HERDR_CONFIG) as handle:
+            return int(re.search(r"^sidebar_width\s*=\s*(\d+)", handle.read(), re.M).group(1))
+    except (OSError, AttributeError):
+        return 26  # herdr's default
+
+
+def omp_title(terminal_title):
+    """The chat's name in omp, as its icon and title without the short code ("🚀 Ship release checklist");
+    None while omp has not named the chat."""
+    found = OMP_TITLE.match(terminal_title or "")
+    return fit(" ".join(filter(None, found.groups())).strip(), MAX_NAME) if found else None
+
+
+def follow_names(chats):
+    """Rename each chat's tab to the name omp gave the chat, and update `name` in `chats` to match.
+
+    Per chat, STATE keeps `named` (the name set here), `was` (the tab's name before the first rename) and
+    `manual`: set once the tab carries another name than `named`, which means it was renamed by hand.
+    A manual tab keeps its name until `chats name auto`. A tab with several agents is left alone.
+    """
+    shared = {chat["tab"] for chat in chats if sum(other["tab"] == chat["tab"] for other in chats) > 1}
+    state = load_state()
+    changed = False
+    for chat in chats:
+        entry = state["chats"].get(chat["key"], {})
+        if entry.get("manual") or chat["tab"] in shared:
+            continue
+        if "named" in entry and chat["name"] != entry["named"]:
+            entry["manual"] = changed = True
+        elif chat["title"] and chat["title"] != chat["name"]:
+            entry = state["chats"].setdefault(chat["key"], {})
+            entry.setdefault("was", chat["name"])
+            renamed = call("tab.rename", {"tab_id": chat["tab"], "label": chat["title"]})
+            entry["named"] = chat["name"] = renamed.get("tab", {}).get("label", chat["title"])
+            changed = True
+    if changed:
+        save_state(state)
+
+
+def name_auto(chat):
+    """Let the chat's tab follow its omp name again."""
+    state = load_state()
+    entry = state["chats"].setdefault(chat["key"], {})
+    entry.pop("manual", None)
+    entry.pop("named", None)
+    save_state(state)
+
+
+def names_restore():
+    """Give every tab back the name it had before it followed omp, and keep it."""
+    state = load_state()
+    for chat in snapshot()[0]:
+        entry = state["chats"].get(chat["key"], {})
+        if "was" in entry:
+            call("tab.rename", {"tab_id": chat["tab"], "label": entry["was"]})
+            entry["manual"] = True
+    save_state(state)
+
+
+def snapshot():
+    """Every agent pane, with its tab's name and position in the tab bar and its name in omp."""
+    tabs = call("tab.list")["tabs"]
+    position = {tab["tab_id"]: index for index, tab in enumerate(tabs)}
+    name = {tab["tab_id"]: tab["label"] for tab in tabs}
+    chats = []
+    for pane in call("pane.list")["panes"]:
+        if not pane.get("agent"):
+            continue
+        session = (pane.get("agent_session") or {}).get("value")
+        try:
+            active = os.stat(session).st_mtime
+        except (OSError, TypeError):
+            active = None
+        chats.append({
+            "pane": pane["pane_id"],
+            "tab": pane["tab_id"],
+            "workspace": pane["workspace_id"],
+            # The session file outlives a restart and a rename, so pins and groups follow the conversation.
+            "key": session or pane["terminal_id"],
+            "name": name.get(pane["tab_id"], pane["pane_id"]),
+            "title": omp_title(pane.get("terminal_title")),
+            "status": pane.get("agent_status") or "unknown",
+            "position": position.get(pane["tab_id"], len(tabs)),
+            "focused": bool(pane.get("focused")),
+            "active": active,
+        })
+    return chats, tabs
+
+
+def layout(chats, state):
+    """The chats in display order, each with `pinned`, `group`, `section`, and `head`/`tail` for the
+    first/last chat of a section."""
+    mode = state["sort"]
+
+    def manual(chat):
+        return chat["position"]
+
+    def by_mode(chat):
+        if mode == "recent":
+            # Working chats write all the time; ranking them by time would shuffle them every second.
+            if chat["status"] == "working":
+                return (0, 0, chat["position"])
+            return (1, -(chat["active"] or 0), chat["position"])
+        if mode == "needs-you":
+            return (NEEDS_YOU.get(chat["status"], 3), chat["position"])
+        if mode == "name":
+            return (chat["name"].lower(), chat["position"])
+        return manual(chat)
+
+    saved = state["chats"]
+    chats = [dict(chat, pinned=bool(saved.get(chat["key"], {}).get("pin")), group=saved.get(chat["key"], {}).get("group"),
+                  manual=bool(saved.get(chat["key"], {}).get("manual"))) for chat in chats]
+    pinned = [chat for chat in chats if chat["pinned"]]
+    rest = [chat for chat in chats if not chat["pinned"]]
+    used = {chat["group"] for chat in rest} - {None}
+    groups = [group for group in state["groups"] if group in used]
+    groups += sorted(used - set(groups))
+    sections = [("PINNED", sorted(pinned, key=manual))]  # pinned chats never move by themselves
+    for group in groups:
+        sections.append((group.upper(), sorted((chat for chat in rest if chat["group"] == group), key=by_mode)))
+    sections.append(("CHATS", sorted((chat for chat in rest if chat["group"] not in used), key=by_mode)))
+    titled = bool(pinned or groups)
+    rows = []
+    for title, members in sections:
+        for index, chat in enumerate(members):
+            rows.append(dict(chat, section=title if titled else None, head=titled and index == 0,
+                             movable=chat["pinned"] or mode == "manual"))
+    for row, following in zip(rows, rows[1:] + [{"head": False}]):
+        row["tail"] = following["head"]
+    return rows
+
+
+def ago(seconds):
+    if seconds < 60:
+        return "now"
+    if seconds < 3600:
+        return "%dm" % (seconds // 60)
+    if seconds < 172800:
+        return "%dh" % (seconds // 3600)
+    return "%dd" % (seconds // 86400)
+
+
+def cells(text):
+    """Terminal cells the text takes. A character followed by the emoji selector (U+FE0F) takes two."""
+    total = 0
+    for index, char in enumerate(text):
+        if unicodedata.combining(char) or char in "\ufe0e\ufe0f\u200d":
+            continue
+        wide = unicodedata.east_asian_width(char) in "WF" or text[index + 1:index + 2] == "\ufe0f"
+        total += 2 if wide else 1
+    return total
+
+
+def fit(text, width):
+    """The text cut to `width` cells, ending in an ellipsis when cut."""
+    if cells(text) <= width:
+        return text
+    kept = ""
+    for char in text:
+        if cells(kept + char) > width - 1:
+            break
+        kept += char
+    return kept.rstrip() + "…"
+
+
+def pad(text, width, fill=" "):
+    """The text cut or filled to exactly `width` cells."""
+    text = fit(text, width)
+    return text + fill * (width - cells(text))
+
+
+def label(row, width):
+    # herdr indents every line of an entry after its first by two cells. A chat under its section title
+    # gets that indent for free; the others need their own to line up with it.
+    indent = PAD * 2 if row["section"] and not row["head"] else ""
+    room = width - EDGE - (2 if row["section"] else 0) - 3 - TAIL  # 3: the " · " herdr puts between tokens
+    return indent + pad(row["name"], room, PAD)
+
+
+def tail(row, frame, now):
+    if row["status"] == "working":
+        text = FRAMES[frame % len(FRAMES)]
+    else:
+        text = " ".join(filter(None, (MARK.get(row["status"]),
+                                      ago(int(now - row["active"])) if row["active"] else None)))
+    return text.rjust(TAIL, PAD) if text else None
+
+
+def tokens(row, index, frame, now, width):
+    return {
+        "ord": "%04d" % index,
+        "ghead": row["section"] if row["head"] else None,
+        "label": label(row, width),
+        "tail": tail(row, frame, now),
+        "gap": PAD if row["tail"] else None,
+        "pin": "1" if row["pinned"] else None,
+        "mv": "1" if row["movable"] else None,
+        "group": row["group"],
+        "manual": "1" if row["manual"] else None,
+    }
+
+
+def report(pane, values):
+    try:
+        call("pane.report_metadata", {"pane_id": pane, "source": SOURCE, "tokens": values, "ttl_ms": TTL_MS})
+    except HerdrError:
+        pass  # the pane closed since the last snapshot
+
+
+def daemon():
+    def stop(*_):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    rows, sent, frame = [], {}, 0
+    next_scan = next_refresh = next_view = 0.0
+    seen_state = shown_sort = last_error = None
+    try:
+        while True:
+            now = time.time()
+            try:
+                changed = state_mtime()
+                if now >= next_scan or changed != seen_state:
+                    chats = snapshot()[0]
+                    follow_names(chats)
+                    seen_state = state_mtime()  # follow_names may have written the state
+                    state = load_state()
+                    rows = layout(chats, state)
+                    width = sidebar_width()
+                    next_scan = now + 1.0
+                    if state["sort"] != shown_sort or now >= next_view:
+                        call("agent.view.set", {"source": SOURCE, "label": SORT_WORDS[state["sort"]],
+                                                "sort": [{"field": {"token": "ord"}}]})
+                        shown_sort, next_view = state["sort"], now + 30.0
+                    refresh = now >= next_refresh  # resend everything before the tokens expire
+                    if refresh:
+                        next_refresh = now + 2.0
+                    current = {}
+                    for index, row in enumerate(rows):
+                        values = tokens(row, index, frame, now, width)
+                        current[row["pane"]] = values
+                        if refresh or sent.get(row["pane"]) != values:
+                            report(row["pane"], values)
+                    sent = current
+                else:
+                    for row in rows:
+                        if row["status"] == "working":
+                            report(row["pane"], {"tail": tail(row, frame, now)})
+                last_error = None
+            except (OSError, ValueError, KeyError, HerdrError) as error:  # herdr is down or restarting
+                if repr(error) != last_error:
+                    last_error = repr(error)
+                    print(time.strftime("%F %T"), "waiting for herdr:", last_error, flush=True)
+                rows, sent, next_scan, shown_sort = [], {}, 0.0, None
+                time.sleep(2)
+            frame += 1
+            time.sleep(0.1 if any(row["status"] == "working" for row in rows) else 0.25)
+    finally:
+        try:
+            call("agent.view.clear", {"source": SOURCE})
+        except (OSError, ValueError, HerdrError):
+            pass
+
+
+def pick(chats, pane):
+    """The chat a command acts on: the named pane, else the one in front."""
+    for chat in chats:
+        if chat["pane"] == pane:
+            return chat
+    for chat in chats:
+        if chat["focused"]:
+            return chat
+    return None
+
+
+def set_pin(chat, on=None):
+    state = load_state()
+    entry = state["chats"].setdefault(chat["key"], {})
+    entry["pin"] = (not entry.get("pin")) if on is None else on
+    save_state(state)
+
+
+def set_group(chat, group):
+    state = load_state()
+    entry = state["chats"].setdefault(chat["key"], {})
+    if group:
+        entry["group"] = group
+        if group not in state["groups"]:
+            state["groups"].append(group)
+    else:
+        entry.pop("group", None)
+    used = {saved.get("group") for saved in state["chats"].values()}
+    state["groups"] = [name for name in state["groups"] if name in used]
+    save_state(state)
+
+
+def set_sort(mode):
+    state = load_state()
+    state["sort"] = mode
+    save_state(state)
+
+
+def new_chat():
+    """Open a tab in the space and the folder of the chat in front, and start the agent in it."""
+    front = next((pane for pane in call("pane.list")["panes"] if pane.get("focused")), None)
+    where = {"workspace_id": front["workspace_id"], "cwd": front.get("cwd")} if front else {}
+    created = call("tab.create", dict(where, focus=True))
+    call("pane.send_text", {"pane_id": created["root_pane"]["pane_id"], "text": load_state()["new_chat"] + "\r"})
+
+
+def place(row, other, tabs, after):
+    """Put `row` just above `other`, or just below it, by moving its tab in the tab bar; returns a
+    problem, if any."""
+    if other["workspace"] != row["workspace"]:
+        return "%s is in another space." % other["name"]
+    in_space = [tab["tab_id"] for tab in tabs if tab["workspace_id"] == row["workspace"]]
+    # insert_index counts in the tab bar as it is before the move.
+    call("tab.move", {"tab_id": row["tab"], "insert_index": in_space.index(other["tab"]) + after})
+    save_state(load_state())  # the daemon rescans when the state file changes: no wait for its next scan
+    return None
+
+
+def move(chat, step):
+    """Swap the chat with its neighbour in the same section; returns a problem, if any."""
+    chats, tabs = snapshot()
+    state = load_state()
+    rows = layout(chats, state)
+    row = next(row for row in rows if row["pane"] == chat["pane"])
+    if not row["movable"]:
+        return "Unpinned chats are sorted %s. Pin it, or press s for tab bar order." % SORT_WORDS[state["sort"]]
+    mates = [other for other in rows if other["section"] == row["section"]]
+    target = mates.index(row) + step
+    if not 0 <= target < len(mates):
+        return "Already at the %s of its section." % ("top" if step < 0 else "bottom")
+    return place(row, mates[target], tabs, step > 0)
+
+
+def drop(row, onto, after):
+    """Drag `row` onto `onto`: join its section and, where that section is ordered by hand, land just
+    below it (`after`) or just above it."""
+    if (row["pinned"], row["group"]) != (onto["pinned"], onto["group"]):
+        set_pin(row, onto["pinned"])
+        if not onto["pinned"]:
+            set_group(row, onto["group"])
+    if onto["movable"]:
+        return place(row, onto, snapshot()[1], after)
+    return None
+
+
+class Screen:
+    """The menu's terminal: single keys, mouse presses and releases, and a typed line."""
+
+    MOUSE_ON = "\x1b[?1049h\x1b[?1000h\x1b[?1006h"  # alternate screen, button events, readable coordinates
+    MOUSE_OFF = "\x1b[?1006l\x1b[?1000l\x1b[?25h\x1b[?1049l"
+    KEYS = {"A": "up", "B": "down", "1;2A": "move-up", "1;2B": "move-down"}
+
+    def __enter__(self):
+        import termios
+        import tty
+        self.fd = sys.stdin.fileno()
+        self.cooked = termios.tcgetattr(self.fd)
+        tty.setcbreak(self.fd)
+        self.write(self.MOUSE_ON)
+        return self
+
+    def __exit__(self, *_):
+        import termios
+        self.write(self.MOUSE_OFF)
+        termios.tcsetattr(self.fd, termios.TCSADRAIN, self.cooked)
+
+    @staticmethod
+    def write(text):
+        sys.stdout.write(text)
+        sys.stdout.flush()
+
+    def sequence(self):
+        """The rest of an escape sequence after ESC, or "" for a bare Escape key."""
+        if not select.select([self.fd], [], [], 0.05)[0] or os.read(self.fd, 1) != b"[":
+            return ""
+        body = b""
+        while not body or not 0x40 <= body[-1] <= 0x7e:
+            byte = os.read(self.fd, 1)
+            if not byte:
+                break
+            body += byte
+        return body.decode(errors="replace")
+
+    def event(self):
+        """("key", name), or ("press" | "release", column, line) for the left mouse button."""
+        byte = os.read(self.fd, 1)
+        if not byte:
+            return ("key", "q")  # the popup closed under us
+        if byte != b"\x1b":
+            return ("key", byte.decode(errors="replace"))
+        body = self.sequence()
+        if not body:
+            return ("key", "esc")
+        if body.startswith("<"):
+            button, column, line = (int(part) for part in body[1:-1].split(";"))
+            if button in (64, 65):
+                return ("key", "up" if button == 64 else "down")  # the wheel
+            if button == 0:
+                return ("press" if body.endswith("M") else "release", column, line)
+            return ("key", "")
+        return ("key", self.KEYS.get(body, ""))
+
+    def line(self, prompt):
+        """A typed line, or None when Escape cancels it."""
+        typed = b""
+        while True:
+            self.write("\r\x1b[K  %s%s\x1b[?25h" % (prompt, typed.decode(errors="ignore")))
+            byte = os.read(self.fd, 1)
+            if byte in (b"\r", b"\n", b""):
+                self.write("\x1b[?25l")
+                return typed.decode(errors="ignore").strip()
+            if byte == b"\x1b":
+                if not self.sequence():
+                    self.write("\x1b[?25l")
+                    return None
+            elif byte in (b"\x7f", b"\x08"):
+                typed = typed.decode(errors="ignore")[:-1].encode()
+            elif byte >= b" ":
+                typed += byte
+
+
+def draw(screen, rows, current, state, note):
+    """Paint the menu; returns the row drawn on each screen line (1-based)."""
+    columns = shutil.get_terminal_size((56, 26)).columns
+    now = time.time()
+    out = ["", "  \x1b[1mChats\x1b[0m   \x1b[2msorted %s\x1b[0m" % SORT_WORDS[state["sort"]], ""]
+    at = {}
+    for row in rows:
+        if row["head"]:
+            out.append("  \x1b[2m%s\x1b[0m" % row["section"])
+        status = STATUS_WORDS.get(row["status"], row["status"])
+        if row["status"] != "working" and row["active"]:
+            status += " " + ago(int(now - row["active"]))
+        room = columns - 8 - len(status)
+        text = " %s %s %s %s" % ("›" if row is current else " ", "★" if row["pinned"] else "☆",
+                                 pad(row["name"], room), status)
+        out.append("\x1b[7m%s\x1b[0m" % text if row is current else text)
+        at[len(out)] = row
+    out += ["", "  \x1b[2m%s\x1b[0m" % note if note else "",
+            "  \x1b[1m↑↓\x1b[0m choose   \x1b[1menter\x1b[0m open   \x1b[1mp\x1b[0m pin   \x1b[1mg\x1b[0m group",
+            "  \x1b[1mshift ↑↓\x1b[0m move   \x1b[1mr\x1b[0m rename   \x1b[1mx\x1b[0m close",
+            "  \x1b[1ms\x1b[0m sort order   \x1b[1mq\x1b[0m quit",
+            "  \x1b[2mMouse: click a star to pin, drag a chat to move it.\x1b[0m"]
+    screen.write("\x1b[?25l\x1b[H\x1b[2J" + "\n".join(out))
+    return at
+
+
+def menu(pane):
+    with Screen() as screen:
+        note, pressed = "", None
+        while True:
+            chats, _ = snapshot()
+            state = load_state()
+            rows = layout(chats, state)
+            if not rows:
+                screen.write("\x1b[H\x1b[2J\n  No chats are open.\n\n  Press any key.")
+                screen.event()
+                return
+            current = pick(rows, pane) or rows[0]
+            pane = current["pane"]
+            at = draw(screen, rows, current, state, note)
+            kind, *where = screen.event()
+            note = ""
+            if kind == "press":
+                pressed = at.get(where[1])
+                continue
+            if kind == "release":
+                target = at.get(where[1])
+                # A release with no press in the menu is the tail of the click that opened it.
+                if pressed and target and pressed["pane"] != target["pane"]:
+                    order = [row["pane"] for row in rows]
+                    dragged_down = pressed["pane"] in order and order.index(pressed["pane"]) < order.index(target["pane"])
+                    note = drop(pressed, target, dragged_down) or ""
+                    pane = pressed["pane"]
+                elif pressed and target:
+                    pane = target["pane"]
+                    if where[0] <= 5:  # the star
+                        set_pin(target)
+                pressed = None
+                continue
+            key = where[0]
+            index = rows.index(current)
+            if key in ("up", "k"):
+                pane = rows[max(index - 1, 0)]["pane"]
+            elif key in ("down", "j"):
+                pane = rows[min(index + 1, len(rows) - 1)]["pane"]
+            elif key in ("move-up", "K"):
+                note = move(current, -1) or ""
+            elif key in ("move-down", "J"):
+                note = move(current, 1) or ""
+            elif key == "p":
+                set_pin(current)
+            elif key == "s":
+                set_sort(SORTS[(SORTS.index(state["sort"]) + 1) % len(SORTS)])
+            elif key == "g":
+                known = ", ".join(state["groups"]) or "none yet"
+                screen.write("\n\n  \x1b[2mGroups: %s. Leave empty for no group.\x1b[0m\n" % known)
+                name = screen.line("Group for %s: " % current["name"])
+                if name is not None:
+                    set_group(current, name)
+            elif key == "r":
+                screen.write("\n\n")
+                name = screen.line("New name for %s: " % current["name"])
+                if name:
+                    call("tab.rename", {"tab_id": current["tab"], "label": name})
+            elif key == "x":
+                screen.write("\n\n  Close %s? Its agent stops.  y / n " % current["name"])
+                if screen.event() == ("key", "y"):
+                    call("tab.close", {"tab_id": current["tab"]})
+            elif key in ("\r", "\n"):
+                call("tab.focus", {"tab_id": current["tab"]})
+                return
+            elif key in ("q", "esc", "\x03"):
+                return
+
+
+def show():
+    """Print the list as the sidebar shows it, for checking without the screen."""
+    rows = layout(snapshot()[0], load_state())
+    now, width = time.time(), sidebar_width()
+    for index, row in enumerate(rows):
+        values = tokens(row, index, 0, now, width)
+        if values["ghead"]:
+            print(values["ghead"])
+        line = " · ".join(filter(None, (values["label"], values["tail"]))).replace(PAD, " ")
+        print(("  " if row["head"] else "") + line)
+        if values["gap"]:
+            print()
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="chats", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--pane", help="pane id; default: the pane the command runs in, else the one in front "
+                                       "(the menu always starts on the one in front)")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("daemon", help="keep the sidebar tokens current (run by launchd)")
+    commands.add_parser("menu", help="interactive list: pin, group, move, rename, close")
+    commands.add_parser("list", help="print the list as the sidebar shows it")
+    commands.add_parser("pin", help="pin or unpin the chat").add_argument("to", nargs="?", choices=["on", "off"])
+    commands.add_parser("group", help="put the chat in a group; '-' removes it").add_argument("name")
+    commands.add_parser("sort", help="order of the unpinned chats").add_argument("mode", choices=SORTS)
+    commands.add_parser("up", help="move the chat up in its section")
+    commands.add_parser("down", help="move the chat down in its section")
+    dropped = commands.add_parser("drop", help="drag the chat onto another: join its section and, where "
+                                               "that section is ordered by hand, land beside it")
+    dropped.add_argument("target", help="pane id of the chat it is dropped on")
+    dropped.add_argument("side", choices=["before", "after"])
+    commands.add_parser("new", help="open a tab beside the chat in front and start a chat in it")
+    commands.add_parser("name", help="auto: the chat's tab follows its omp name again; restore: every tab gets "
+                                     "back the name it had before it followed omp").add_argument("what", choices=["auto", "restore"])
+    args = parser.parse_args()
+    if args.command == "daemon":
+        return daemon()
+    if args.command == "menu":
+        return menu(args.pane)
+    if args.command == "list":
+        return show()
+    if args.command == "sort":
+        return set_sort(args.mode)
+    if args.command == "new":
+        return new_chat()
+    if args.command == "name" and args.what == "restore":
+        return names_restore()
+    chat = pick(snapshot()[0], args.pane or os.environ.get("HERDR_PANE_ID"))
+    if chat is None:
+        sys.exit("No chat in that pane.")
+    if args.command == "pin":
+        set_pin(chat, {"on": True, "off": False}.get(args.to))
+    elif args.command == "group":
+        set_group(chat, None if args.name == "-" else args.name)
+    elif args.command == "name":
+        name_auto(chat)
+    elif args.command == "drop":
+        rows = {row["pane"]: row for row in layout(snapshot()[0], load_state())}
+        if args.target not in rows:
+            sys.exit("No chat in pane %s." % args.target)
+        problem = drop(rows[chat["pane"]], rows[args.target], args.side == "after")
+        if problem:
+            sys.exit(problem)
+    else:
+        problem = move(chat, -1 if args.command == "up" else 1)
+        if problem:
+            sys.exit(problem)
+
+
+if __name__ == "__main__":
+    main()
