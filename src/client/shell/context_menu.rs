@@ -192,15 +192,20 @@ impl ClientShellState {
         }));
     }
 
-    /// Fork (chat menu): runs `~/.local/bin/chats --pane <pane_id> <args>`, the helper that keeps pins,
-    /// groups and the chat order. The sidebar follows once the helper's daemon sees the change.
+    /// Fork (chat menu): runs `~/.local/bin/chats --pane <pane_id> <args>` for one chat.
     pub(super) fn run_chats_helper(&mut self, pane_id: &str, args: &[&str]) {
+        let mut full = vec!["--pane", pane_id];
+        full.extend_from_slice(args);
+        self.run_chats(&full);
+    }
+
+    /// Fork (chat list): runs `~/.local/bin/chats <args>`, the helper that keeps pins, groups and the
+    /// chat order and starts chats. The sidebar follows once the helper's daemon sees the change.
+    pub(super) fn run_chats(&mut self, args: &[&str]) {
         let Some(home) = std::env::var_os("HOME") else {
             return;
         };
         let spawned = std::process::Command::new(std::path::Path::new(&home).join(".local/bin/chats"))
-            .arg("--pane")
-            .arg(pane_id)
             .args(args)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

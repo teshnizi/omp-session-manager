@@ -129,16 +129,28 @@ pub(super) fn render_agent_panel_header(
     if area.height < 2 {
         return false;
     }
+    // Fork (chat list): the panel's title is the button that starts a chat.
+    const NEW_CHAT: &str = " + new chat";
     put_text(
         buffer,
         area.x,
         area.y + 1,
         area.width,
-        " agents",
+        NEW_CHAT,
         Style::default()
-            .fg(config.palette.overlay0)
+            .fg(config.palette.accent)
             .add_modifier(Modifier::BOLD),
     );
+    hits.new_chat = if config.mouse_capture {
+        Rect::new(
+            area.x,
+            area.y + 1,
+            (NEW_CHAT.len() as u16 + 1).min(area.width),
+            1,
+        )
+    } else {
+        Rect::default()
+    };
     let sort_label = agent_view_label.unwrap_or(match config.agent_panel_sort {
         crate::config::AgentPanelSortConfig::Spaces => "grouped",
         crate::config::AgentPanelSortConfig::Priority => "priority",

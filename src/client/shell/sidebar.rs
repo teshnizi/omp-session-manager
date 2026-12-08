@@ -392,7 +392,7 @@ pub(crate) fn render_sidebar(
         hits.new_workspace = Rect::new(
             workspace_area.x,
             footer_y,
-            5.min(workspace_area.width),
+            10.min(workspace_area.width),
             u16::from(workspace_area.height > 0),
         );
         put_text(
@@ -400,7 +400,8 @@ pub(crate) fn render_sidebar(
             workspace_area.x,
             footer_y,
             workspace_area.width,
-            " new",
+            // Fork (chat list): "new" alone would read as a new chat, which is the agent panel's button.
+            " new space",
             Style::default().fg(palette.overlay0),
         );
         let attention = super::super::global_menu::global_menu_attention(snapshot);

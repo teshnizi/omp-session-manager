@@ -2060,6 +2060,11 @@ impl ClientShellState {
                     outcome.repaint = true;
                     return;
                 }
+                if super::contains(self.hits.new_chat, point) {
+                    self.run_chats(&["new"]);
+                    outcome.repaint = true;
+                    return;
+                }
                 if super::contains(self.hits.new_workspace, point) {
                     self.record_binding(
                         crate::input::KeybindMatch::Action(
