@@ -15,7 +15,9 @@ Changes on top of the release tag, all in the client (the screen), none in the s
 4. The agent panel's title is a "+ new chat" button: it runs `chats new`, which opens a tab in the
    folder of the chat in front and types the command kept as `new_chat` in ~/.config/chats/state.json
    (default `omp`). The spaces footer says "new space" where upstream says "new".
-5. With a single space, the spaces list is reduced to its "new / menu" row and the agent list takes
+5. The tab bar shows only while the sidebar is collapsed; with the sidebar open the chat list replaces it
+   and the panes get the row.
+6. With a single space, the spaces list is reduced to its "new / menu" row and the agent list takes
    the rest of the sidebar. A second space brings the list back.
 
 Rebuild and install (the rename keeps a running herdr-chats alive):
