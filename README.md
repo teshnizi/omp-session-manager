@@ -4,7 +4,7 @@ A chat list for [omp](https://github.com/can1357/oh-my-pi) sessions in the termi
 open is one row in a sidebar, with its name, whether it is working, finished or waiting for you, and
 how long ago it last did something. Pin the ones you care about, group the rest, drag to reorder.
 
-![The sidebar: pinned chats, two groups and the rest, each with its status](session-manager/screenshot.png)
+![A terminal window: the chat list on the left with pinned chats, two groups and the rest, and the omp chat in front on the right](session-manager/screenshot.png)
 
 It is [herdr](https://github.com/herdrdev/herdr) (a terminal workspace manager for coding agents) with
 a changed sidebar, plus a small helper that fills it. The sessions run inside herdr's server, so they
@@ -23,7 +23,7 @@ This is an unofficial fork. It is not affiliated with or endorsed by herdr or om
 - **Right click a chat** for its menu: Pin or Unpin, Group..., Rename, Close, plus Move up and Move
   down where the section is ordered by hand, and Use omp name on a chat you renamed.
 
-  ![The menu of a chat](session-manager/screenshot-menu.png)
+  ![The same window with the menu of a pinned chat open](session-manager/screenshot-menu.png)
 
 - **Drag a chat** onto another to move it into that section, and to that position where the section
   is ordered by hand.
