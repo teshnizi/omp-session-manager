@@ -27,7 +27,10 @@ Every changed file carries a comment starting with `Fork (`.
    it and the panes get the row.
 6. With a single space, the spaces list is reduced to its "new space / menu" row and the agent list
    takes the rest of the sidebar. A second space brings the list back.
-7. Build only: `SDKROOT`, when set, names the SDK for the libghostty-vt library link
+7. Light and dark: a terminal that does not report an appearance change (Terminal.app) is asked for its
+   foreground and background every 5 seconds. When they change, the theme switches (with
+   `auto_switch`) and the panes are told, so an open omp chat repaints in its matching theme.
+8. Build only: `SDKROOT`, when set, names the SDK for the libghostty-vt library link
    (`vendor/libghostty-vt/pkg/apple-sdk/native_link.zig`). See "Linker errors" below.
 
 ## Build

@@ -289,6 +289,8 @@ pub(crate) struct ClientShellInput {
     pub resize: bool,
     pub query_host_appearance: bool,
     pub query_host_theme: bool,
+    /// Fork (appearance): ask the host terminal for its foreground and background again.
+    pub query_host_colors: bool,
     pub requests: Vec<ClientMessage>,
     pub actions: Vec<ClientShellAction>,
 }
@@ -980,6 +982,8 @@ pub(crate) struct ClientShellState {
     pub(super) host_appearance: Option<crate::terminal_theme::HostAppearance>,
     pub(super) host_appearance_explicit: bool,
     pub(super) host_background: Option<crate::terminal_theme::RgbColor>,
+    /// Fork (appearance): when the host terminal is next asked for its colors; see `tick_host_colors_poll`.
+    pub(super) host_colors_poll_at: Option<std::time::Instant>,
     pub(super) local_config_diagnostic: Option<String>,
     pub(super) config_diagnostic: Option<String>,
     pub(super) endpoint_error: Option<String>,
@@ -1146,6 +1150,7 @@ impl ClientShellState {
             host_appearance: None,
             host_appearance_explicit: false,
             host_background: None,
+            host_colors_poll_at: None,
             config_diagnostic: local_config_diagnostic.clone(),
             local_config_diagnostic,
             endpoint_error: None,
@@ -1902,6 +1907,23 @@ impl ClientShellState {
             return true;
         }
         false
+    }
+
+    /// Fork (appearance): a terminal that does not report a light or dark change (Terminal.app) is asked for
+    /// its colors every few seconds, so the theme and the panes follow the system appearance. Returns whether
+    /// to ask now. The answer arrives as host input and goes the way of the startup answer.
+    pub(crate) fn tick_host_colors_poll(&mut self, now: std::time::Instant) -> bool {
+        const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+        if self.host_appearance_explicit {
+            return false;
+        }
+        match self.host_colors_poll_at {
+            Some(at) if now < at => false,
+            due => {
+                self.host_colors_poll_at = Some(now + EVERY);
+                due.is_some() // startup asked already
+            }
+        }
     }
 
     pub(crate) fn timer_delay(&self, now: std::time::Instant) -> std::time::Duration {

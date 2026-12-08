@@ -275,6 +275,9 @@ impl ClientShellState {
                     color,
                 } => {
                     if self.host_background != Some(color) {
+                        // Fork (appearance): the background changed under a running client (the system
+                        // went light or dark), so the palette is read again as well.
+                        outcome.query_host_theme |= self.host_background.is_some();
                         self.host_background = Some(color);
                         outcome.repaint = true;
                     }

@@ -29,6 +29,9 @@ This is an unofficial fork. It is not affiliated with or endorsed by herdr or om
   is ordered by hand.
 - **"+ new chat"** at the top of the list opens a tab in the folder of the chat in front and starts
   `omp` in it.
+- **Light and dark**: when the Mac switches appearance, the sidebar and every open omp chat follow
+  within a few seconds, also in Terminal.app, which does not announce the change itself. For the
+  sidebar's own colours to switch, set `auto_switch = true` under `[theme]` in herdr's config.
 - **More room**: the tab bar is hidden while the sidebar is open (the list replaces it), and with a
   single space the spaces list shrinks to one row.
 

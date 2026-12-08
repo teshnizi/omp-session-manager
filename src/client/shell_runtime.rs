@@ -709,6 +709,8 @@ pub(super) fn finish_client_shell_input(
     }
     if outcome.query_host_theme {
         query_host_terminal_theme();
+    } else if outcome.query_host_colors {
+        query_host_terminal_colors();
     }
     sync_client_shell_keyboard_report_all(state)?;
     let (replay, dispatch_repaint) = dispatch_client_shell_actions(

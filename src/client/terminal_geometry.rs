@@ -200,6 +200,14 @@ pub(super) fn write_host_terminal_theme_query(mut writer: impl io::Write) -> io:
     writer.flush()
 }
 
+/// Fork (appearance): the foreground and background only, without the palette; cheap enough to repeat.
+pub(super) fn query_host_terminal_colors() {
+    use io::Write as _;
+    let mut stdout = io::stdout();
+    let _ = stdout.write_all(crate::terminal_theme::HOST_COLOR_QUERY_SEQUENCE.as_bytes());
+    let _ = stdout.flush();
+}
+
 const HOST_CELL_SIZE_QUERY: &[u8] = b"\x1b[16t";
 
 pub(super) fn query_host_cell_size() {
