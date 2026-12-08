@@ -130,15 +130,6 @@ fn contains(rect: Rect, point: (u16, u16)) -> bool {
         && point.1 < rect.bottom()
 }
 
-/// Fork (chat menu): cells at the right end of a sidebar chat row where a left click opens the chat's
-/// menu: the status column, the separator before it and the sidebar margin. The rest of the row still
-/// focuses the chat; a right click opens the menu anywhere on the row.
-const AGENT_MENU_COLUMNS: u16 = 10;
-
-fn in_agent_menu_zone(rect: Rect, point: (u16, u16)) -> bool {
-    contains(rect, point) && point.0 >= rect.right().saturating_sub(AGENT_MENU_COLUMNS)
-}
-
 fn pane_surface_topology_signature(surface: &PaneSurfaceFrame) -> u64 {
     const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     const PRIME: u64 = 0x0000_0100_0000_01b3;

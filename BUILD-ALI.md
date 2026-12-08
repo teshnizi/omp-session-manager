@@ -3,8 +3,7 @@
 Changes on top of the release tag, all in the client (the screen), none in the server:
 
 1. A chat row in the agent sidebar has a menu: Pin or Unpin, Move up, Move down, Group..., Rename,
-   Close. A left click on the row's status column (its last 10 cells) or a right click anywhere on the
-   row opens it. Pin, move and group run `~/.local/bin/chats --pane <id> <verb>`; rename and close are
+   Close. A right click anywhere on the row opens it. Pin, move and group run `~/.local/bin/chats --pane <id> <verb>`; rename and close are
    herdr's own tab actions. The menu reads the `pin`, `mv` and `group` tokens that `chats daemon` sets.
 2. Chat rows can be dragged in the agent sidebar. The chat lands above the one it is dropped on when
    dragged up and below it when dragged down, where that section is ordered by hand (an arrow shows the
