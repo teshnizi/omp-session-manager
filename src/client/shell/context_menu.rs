@@ -47,7 +47,10 @@ impl ClientContextMenuOverlay {
                 item("Close", Action::Close),
             ],
             ClientContextMenuTarget::Agent {
-                pinned, movable, ..
+                pinned,
+                movable,
+                manual,
+                ..
             } => {
                 let mut items = vec![item(
                     if *pinned { "Unpin" } else { "Pin" },
@@ -62,8 +65,11 @@ impl ClientContextMenuOverlay {
                 items.extend([
                     item("Group...", Action::AgentGroup),
                     item("Rename", Action::Rename),
-                    item("Close", Action::Close),
                 ]);
+                if *manual {
+                    items.push(item("Use omp name", Action::AgentAutoName));
+                }
+                items.push(item("Close", Action::Close));
                 items
             }
             ClientContextMenuTarget::Pane {
@@ -184,6 +190,7 @@ impl ClientShellState {
                 pinned: token("pin").is_some(),
                 movable: token("mv").is_some(),
                 group: token("group").unwrap_or_default(),
+                manual: token("manual").is_some(),
                 pane_id,
             },
             x,
@@ -335,6 +342,9 @@ impl ClientShellState {
                 ClientContextMenuAction::AgentMoveUp => self.run_chats_helper(&pane_id, &["up"]),
                 ClientContextMenuAction::AgentMoveDown => {
                     self.run_chats_helper(&pane_id, &["down"])
+                }
+                ClientContextMenuAction::AgentAutoName => {
+                    self.run_chats_helper(&pane_id, &["name", "auto"])
                 }
                 ClientContextMenuAction::AgentGroup => {
                     self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {

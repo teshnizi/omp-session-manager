@@ -560,6 +560,7 @@ pub(super) enum ClientContextMenuAction {
     AgentGroup,
     AgentMoveUp,
     AgentMoveDown,
+    AgentAutoName,
 }
 
 #[derive(Debug)]
@@ -590,6 +591,8 @@ pub(super) enum ClientContextMenuTarget {
         pinned: bool,
         movable: bool,
         group: String,
+        /// Renamed by hand, so its name no longer follows the chat's name in omp (token `manual`).
+        manual: bool,
     },
 }
 
