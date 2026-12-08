@@ -29,11 +29,14 @@ pub fn addCommand(
 ) !*RunStep {
     if (!available(target)) return error.AppleNativeLinkerUnavailable;
 
+    // Fork (local build): `--sdk macosx` picks the newest SDK installed, and the linker of an older
+    // Command Line Tools cannot read a newer SDK. SDKROOT, when set, names the SDK to link against.
+    const sdk = b.graph.environ_map.get("SDKROOT") orelse try sdkName(target);
     const run = RunStep.create(b, name);
     run.addArgs(&.{
         "/usr/bin/xcrun",
         "--sdk",
-        try sdkName(target),
+        sdk,
         "clang",
         "-fuse-ld=ld",
         "-target",

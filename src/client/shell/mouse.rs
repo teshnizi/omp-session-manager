@@ -2115,13 +2115,18 @@ impl ClientShellState {
                 if self.handle_endpoint_agent_click(point, outcome) {
                     return;
                 }
-                let agent_pane_id = self
+                let agent_hit = self
                     .hits
                     .agents
                     .iter()
                     .find(|(rect, _)| super::contains(*rect, point))
-                    .map(|(_, pane_id)| pane_id.clone());
-                if let Some(pane_id) = agent_pane_id {
+                    .map(|(rect, pane_id)| (*rect, pane_id.clone()));
+                if let Some((rect, pane_id)) = agent_hit {
+                    if super::in_agent_menu_zone(rect, point)
+                        && self.open_agent_menu(&pane_id, outcome)
+                    {
+                        return;
+                    }
                     self.push_endpoint_method(
                         crate::api::schema::Method::PaneFocus(crate::api::schema::PaneTarget {
                             pane_id,
