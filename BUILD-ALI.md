@@ -6,7 +6,13 @@ Changes on top of the release tag, all in the client (the screen), none in the s
    Close. A left click on the row's status column (its last 10 cells) or a right click anywhere on the
    row opens it. Pin, move and group run `~/.local/bin/chats --pane <id> <verb>`; rename and close are
    herdr's own tab actions. The menu reads the `pin`, `mv` and `group` tokens that `chats daemon` sets.
-2. With a single space, the spaces list is reduced to its "new / menu" row and the agent list takes
+2. Chat rows can be dragged in the agent sidebar. The chat lands above the one it is dropped on when
+   dragged up and below it when dragged down, where that section is ordered by hand (an arrow shows the
+   side); dropped on a chat of a sorted section it only joins that section (a plus). The drop runs
+   `chats --pane <id> drop <target pane> before|after`. A chat is focused on release, not on press.
+3. Only the chat's own line takes the focus highlight and clicks; the section title above it and the
+   blank line below it (tokens `ghead` and `gap`) do not.
+4. With a single space, the spaces list is reduced to its "new / menu" row and the agent list takes
    the rest of the sidebar. A second space brings the list back.
 
 Rebuild and install (the rename keeps a running herdr-chats alive):

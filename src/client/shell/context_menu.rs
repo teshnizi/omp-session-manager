@@ -213,6 +213,42 @@ impl ClientShellState {
         }
     }
 
+    /// Fork (chat list): where the chat `source` lands when dropped at `point`, if anywhere. It lands
+    /// below the chat under the pointer when dragged down and above it when dragged up. A drop that
+    /// would change nothing (same section, and the section is sorted) has no target.
+    pub(super) fn agent_drop_at(&self, source: &str, point: (u16, u16)) -> Option<ClientAgentDrop> {
+        /// (pinned, group, ordered by hand), from the tokens the `chats` helper sets.
+        fn facts(snapshot: &ClientShellSnapshot, pane_id: &str) -> Option<(bool, Option<String>, bool)> {
+            let agent = snapshot.agents.iter().find(|agent| agent.pane_id == pane_id)?;
+            let token = |name: &str| agent.tokens.iter().find(|(key, _)| key == name);
+            Some((
+                token("pin").is_some(),
+                token("group").map(|(_, value)| value.clone()),
+                token("mv").is_some(),
+            ))
+        }
+
+        let agents = &self.hits.agents;
+        let target_index = agents
+            .iter()
+            .position(|(rect, _)| super::contains(*rect, point))?;
+        let target = &agents[target_index].1;
+        if target == source {
+            return None;
+        }
+        let source_index = agents.iter().position(|(_, pane_id)| pane_id == source);
+        let snapshot = self.snapshot.as_deref()?;
+        let (source_pinned, source_group, _) = facts(snapshot, source)?;
+        let (target_pinned, target_group, reorders) = facts(snapshot, target)?;
+        let same_section =
+            source_pinned == target_pinned && (target_pinned || source_group == target_group);
+        (reorders || !same_section).then(|| ClientAgentDrop {
+            pane_id: target.clone(),
+            after: source_index.is_some_and(|index| index < target_index),
+            reorders,
+        })
+    }
+
     pub(super) fn open_pane_context_menu(&mut self, pane_id: String, x: u16, y: u16) {
         let Some(snapshot) = self.snapshot.as_deref() else {
             return;

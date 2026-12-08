@@ -10,11 +10,22 @@ use ratatui::{
 
 use super::*;
 
+/// Fork (chat list): the chat being dragged in the agent sidebar and where it would land.
+#[derive(Clone, Copy)]
+pub(super) struct AgentDragView<'a> {
+    pub(super) source: &'a str,
+    pub(super) drop: Option<&'a ClientAgentDrop>,
+}
+
 pub(super) struct AgentRow {
     pub(super) pane_id: String,
     pub(super) status: crate::api::schema::AgentStatus,
     pub(super) focused: bool,
     pub(super) rows: Vec<Vec<crate::ui::ResolvedToken>>,
+    /// Fork (chat list): lines of `rows` that are not the chat itself: a section title above it and a
+    /// blank line below it. They take no highlight and no clicks.
+    pub(super) lead: u16,
+    pub(super) trail: u16,
 }
 
 pub(super) fn ordered_agent_pane_ids(
@@ -56,6 +67,7 @@ pub(super) fn render_agent_panel(
     config: &ClientShellConfig,
     agent_scroll: &mut usize,
     hits: &mut ShellHitMap,
+    drag: Option<AgentDragView<'_>>,
 ) {
     if !render_agent_panel_header(
         buffer,
@@ -81,8 +93,17 @@ pub(super) fn render_agent_panel(
         hits,
         |row| row.rows.len(),
         |buffer, rect, row, hits| {
-            hits.agents.push((rect, row.pane_id.clone()));
+            let own = Rect::new(
+                rect.x,
+                rect.y.saturating_add(row.lead),
+                rect.width,
+                rect.height.saturating_sub(row.lead + row.trail),
+            );
+            hits.agents.push((own, row.pane_id.clone()));
             render_agent_row(buffer, rect, row, config);
+            if let Some(drag) = drag {
+                render_agent_drag(buffer, own, &row.pane_id, drag, config);
+            }
         },
     );
 }
@@ -310,11 +331,22 @@ pub(super) fn agent_row(
         },
         state_text,
     );
+    // Fork (chat list): the `chats` helper puts a section title on the first line of an entry (token
+    // `ghead`) and a blank line on its last (token `gap`); see [ui.sidebar.agents] in config.toml.
+    let lead = u16::from(tokens.contains_key("ghead"));
+    let trail = u16::from(tokens.contains_key("gap"));
+    let (lead, trail) = if rows.len() > usize::from(lead + trail) {
+        (lead, trail)
+    } else {
+        (0, 0)
+    };
     Some(AgentRow {
         pane_id: agent.pane_id.clone(),
         status: agent.agent_status,
         focused: agent.focused,
         rows,
+        lead,
+        trail,
     })
 }
 
@@ -366,11 +398,54 @@ pub(super) fn render_agent_row(
             palette,
             rect.width.saturating_sub(indent as u16) as usize,
         ));
-        Paragraph::new(Line::from(spans)).style(row_style).render(
-            Rect::new(rect.x, rect.y + index as u16, rect.width, 1),
-            buffer,
-        );
+        let own = index >= usize::from(row.lead)
+            && index < rows.len().saturating_sub(usize::from(row.trail));
+        Paragraph::new(Line::from(spans))
+            .style(if own { row_style } else { Style::default() })
+            .render(
+                Rect::new(rect.x, rect.y + index as u16, rect.width, 1),
+                buffer,
+            );
     }
+}
+
+/// Fork (chat list): marks the dragged chat (dimmed) and the chat it would land on: highlighted, with
+/// an arrow for the side it lands on, or a plus where it only joins that chat's section.
+fn render_agent_drag(
+    buffer: &mut Buffer,
+    own: Rect,
+    pane_id: &str,
+    drag: AgentDragView<'_>,
+    config: &ClientShellConfig,
+) {
+    if own.is_empty() {
+        return;
+    }
+    if pane_id == drag.source {
+        buffer.set_style(own, Style::default().add_modifier(Modifier::DIM));
+        return;
+    }
+    let Some(drop) = drag.drop.filter(|drop| drop.pane_id == pane_id) else {
+        return;
+    };
+    let palette = &config.palette;
+    buffer.set_style(own, Style::default().bg(palette.active_row_bg));
+    let (marker, y) = match (drop.reorders, drop.after) {
+        (false, _) => ("+", own.y),
+        (true, false) => ("↑", own.y),
+        (true, true) => ("↓", own.bottom().saturating_sub(1)),
+    };
+    put_text(
+        buffer,
+        own.x,
+        y,
+        1,
+        marker,
+        Style::default()
+            .fg(palette.accent)
+            .bg(palette.active_row_bg)
+            .add_modifier(Modifier::BOLD),
+    );
 }
 
 fn put_text(buffer: &mut Buffer, x: u16, y: u16, width: u16, text: &str, style: Style) {

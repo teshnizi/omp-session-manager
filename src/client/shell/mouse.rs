@@ -1185,6 +1185,16 @@ impl ClientShellState {
                     outcome.repaint = true;
                     return;
                 }
+                Some(ClientChromeDrag::Agent { pane_id, .. }) => {
+                    let drop = self.agent_drop_at(pane_id, point);
+                    if let Some(ClientChromeDrag::Agent { drop: current, .. }) =
+                        self.chrome_drag.as_mut()
+                    {
+                        *current = drop;
+                    }
+                    outcome.repaint = true;
+                    return;
+                }
                 None => {}
             }
             if let Some(press) = self.workspace_press.as_ref() {
@@ -1224,11 +1234,22 @@ impl ClientShellState {
                 }
                 return;
             }
+            if let Some(press) = self.agent_press.as_ref() {
+                // Fork (chat list): sideways movement inside the row is still a click.
+                if mouse.row != press.start_row && !self.sidebar_collapsed {
+                    let pane_id = press.pane_id.clone();
+                    let drop = self.agent_drop_at(&pane_id, point);
+                    self.chrome_drag = Some(ClientChromeDrag::Agent { pane_id, drop });
+                    outcome.repaint = true;
+                }
+                return;
+            }
         }
         if mouse.kind == MouseEventKind::Up(MouseButton::Left) {
             if let Some(drag) = self.chrome_drag.take() {
                 self.workspace_press = None;
                 self.tab_press = None;
+                self.agent_press = None;
                 match drag {
                     ClientChromeDrag::Tab {
                         tab_id,
@@ -1336,6 +1357,13 @@ impl ClientShellState {
                     | ClientChromeDrag::NavigatorScrollbar { .. }
                     | ClientChromeDrag::ProductAnnouncementScrollbar { .. }
                     | ClientChromeDrag::ReleaseNotesScrollbar { .. } => {}
+                    ClientChromeDrag::Agent { pane_id, .. } => {
+                        if let Some(drop) = self.agent_drop_at(&pane_id, point) {
+                            let side = if drop.after { "after" } else { "before" };
+                            self.run_chats_helper(&pane_id, &["drop", &drop.pane_id, side]);
+                        }
+                        outcome.repaint = true;
+                    }
                 }
                 return;
             }
@@ -1347,6 +1375,15 @@ impl ClientShellState {
                 self.push_endpoint_method(
                     crate::api::schema::Method::TabFocus(crate::api::schema::TabTarget {
                         tab_id: press.tab_id,
+                    }),
+                    outcome,
+                );
+                return;
+            }
+            if let Some(press) = self.agent_press.take() {
+                self.push_endpoint_method(
+                    crate::api::schema::Method::PaneFocus(crate::api::schema::PaneTarget {
+                        pane_id: press.pane_id,
                     }),
                     outcome,
                 );
@@ -1923,6 +1960,7 @@ impl ClientShellState {
                 let previous_pane_click = self.last_pane_click.take();
                 self.workspace_press = None;
                 self.tab_press = None;
+                self.agent_press = None;
                 self.chrome_drag = None;
                 if super::contains(self.hits.sidebar_divider, point)
                     && !super::contains(self.hits.sidebar_toggle, point)
@@ -2141,12 +2179,11 @@ impl ClientShellState {
                         outcome.repaint = true;
                         return;
                     }
-                    self.push_endpoint_method(
-                        crate::api::schema::Method::PaneFocus(crate::api::schema::PaneTarget {
-                            pane_id,
-                        }),
-                        outcome,
-                    );
+                    // Fork (chat list): focus on release, so that a press can become a drag.
+                    self.agent_press = Some(ClientAgentPress {
+                        pane_id,
+                        start_row: mouse.row,
+                    });
                     return;
                 }
                 let scrollbar_hit = self

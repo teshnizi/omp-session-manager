@@ -186,6 +186,25 @@ pub(super) struct ClientTabPress {
     pub(super) start_row: u16,
 }
 
+/// Fork (chat list): a press on a chat row of the agent sidebar. A release on the same row focuses the
+/// chat; leaving the row with the button down starts a drag.
+pub(super) struct ClientAgentPress {
+    pub(super) pane_id: String,
+    pub(super) start_row: u16,
+}
+
+/// Fork (chat list): where a dragged chat lands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ClientAgentDrop {
+    /// The chat under the pointer.
+    pub(super) pane_id: String,
+    /// Lands below that chat, else above it.
+    pub(super) after: bool,
+    /// The target's section is ordered by hand, so the chat takes that place. Otherwise it only joins
+    /// the target's section, which keeps its own sort order.
+    pub(super) reorders: bool,
+}
+
 pub(super) enum ClientChromeDrag {
     SidebarWidth,
     SidebarSection,
@@ -215,6 +234,11 @@ pub(super) enum ClientChromeDrag {
     Workspace {
         source_workspace_id: String,
         target: Option<(Option<String>, u16)>,
+    },
+    /// Fork (chat list): a chat row dragged in the agent sidebar.
+    Agent {
+        pane_id: String,
+        drop: Option<ClientAgentDrop>,
     },
     PaneSplit {
         hit: PaneSplitHit,
@@ -889,6 +913,7 @@ pub(crate) struct ClientShellState {
     pub(super) remote_collapsed_groups: HashMap<ClientEndpointId, HashSet<String>>,
     pub(super) workspace_scroll: usize,
     pub(super) agent_scroll: usize,
+    pub(super) agent_press: Option<ClientAgentPress>,
     pub(super) pending_agent_reveal: Option<(ClientEndpointId, String)>,
     pub(super) tab_scroll: usize,
     pub(super) mobile_switcher_scroll: usize,
@@ -1054,6 +1079,7 @@ impl ClientShellState {
             remote_collapsed_groups,
             workspace_scroll: 0,
             agent_scroll: 0,
+            agent_press: None,
             pending_agent_reveal: None,
             tab_scroll: 0,
             mobile_switcher_scroll: 0,
@@ -1238,6 +1264,7 @@ impl ClientShellState {
         self.chrome_drag = None;
         self.workspace_press = None;
         self.tab_press = None;
+        self.agent_press = None;
         self.workspace_scroll = 0;
         self.agent_scroll = 0;
         self.tab_scroll = 0;
@@ -1691,6 +1718,7 @@ impl ClientShellState {
             self.chrome_drag = None;
             self.workspace_press = None;
             self.tab_press = None;
+            self.agent_press = None;
             if self.pane_mouse_gesture.as_ref().is_some_and(|gesture| {
                 gesture.hit.popup && previous_popup.as_deref() == Some(gesture.hit.pane_id.as_str())
             }) {
