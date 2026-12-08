@@ -426,6 +426,16 @@ def new_chat():
     call("pane.send_text", {"pane_id": created["root_pane"]["pane_id"], "text": load_state()["new_chat"] + "\r"})
 
 
+def appearance(mode):
+    """Tell every omp chat that the terminal went light or dark. omp answers such a report by reading the
+    terminal's colors again, which makes an open chat repaint in the matching theme. omp-sessions runs this
+    after it learned a new terminal background, when herdr's server has the new colors for the panes."""
+    report = "\x1b[?997;%dn" % (1 if mode == "dark" else 2)
+    for pane in call("pane.list")["panes"]:
+        if pane.get("agent") == "omp":
+            call("pane.send_text", {"pane_id": pane["pane_id"], "text": report})
+
+
 def place(row, other, tabs, after):
     """Put `row` just above `other`, or just below it, by moving its tab in the tab bar; returns a
     problem, if any."""
@@ -670,6 +680,8 @@ def main():
     commands.add_parser("new", help="open a tab beside the chat in front and start a chat in it")
     commands.add_parser("name", help="auto: the chat's tab follows its omp name again; restore: every tab gets "
                                      "back the name it had before it followed omp").add_argument("what", choices=["auto", "restore"])
+    commands.add_parser("appearance", help="tell every omp chat to read the terminal's colors again "
+                                           "(run by omp-sessions)").add_argument("mode", choices=["light", "dark"])
     args = parser.parse_args()
     if args.command == "daemon":
         return daemon()
@@ -681,6 +693,8 @@ def main():
         return set_sort(args.mode)
     if args.command == "new":
         return new_chat()
+    if args.command == "appearance":
+        return appearance(args.mode)
     if args.command == "name" and args.what == "restore":
         return names_restore()
     chat = pick(snapshot()[0], args.pane or os.environ.get("HERDR_PANE_ID"))

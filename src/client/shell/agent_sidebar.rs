@@ -418,6 +418,23 @@ pub(super) fn render_agent_row(
                 Rect::new(rect.x, rect.y + index as u16, rect.width, 1),
                 buffer,
             );
+        // Fork (chat list): the chat in front also gets an accent bar and its name in the main text color.
+        // The band alone vanishes where the terminal's background is close to the theme's row color.
+        if own && row.focused {
+            let y = rect.y + index as u16;
+            for x in rect.x..rect.right() {
+                if let Some(cell) = buffer.cell_mut((x, y)) {
+                    if cell.fg == palette.overlay0 {
+                        cell.set_style(
+                            Style::default()
+                                .fg(palette.text)
+                                .add_modifier(Modifier::BOLD),
+                        );
+                    }
+                }
+            }
+            put_text(buffer, rect.x, y, 1, "▌", Style::default().fg(palette.accent));
+        }
     }
 }
 

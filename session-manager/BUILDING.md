@@ -18,7 +18,9 @@ Every changed file carries a comment starting with `Fork (`.
    side); dropped on a chat of a sorted section it only joins that section (a plus). The drop runs
    `chats --pane <id> drop <target pane> before|after`. A chat is focused on release, not on press.
 3. Only the chat's own line takes the focus highlight and clicks; the section title above it and the
-   blank line below it (tokens `ghead` and `gap`) do not.
+   blank line below it (tokens `ghead` and `gap`) do not. The chat in front also gets an accent bar at
+   the left edge and its name in the main text color, bold: the highlight band alone vanishes on a
+   terminal whose background is close to the theme's row color.
 4. The agent panel's title is a "+ new chat" button: it runs `chats new`, which opens a tab in the
    folder of the chat in front and types the command kept as `new_chat` in
    `~/.config/chats/state.json` (default `omp`). The spaces footer says "new space" where herdr says
@@ -30,6 +32,9 @@ Every changed file carries a comment starting with `Fork (`.
 7. Light and dark: a terminal that does not report an appearance change (Terminal.app) is asked for its
    foreground and background every 5 seconds. When they change, the theme switches (with
    `auto_switch`) and the panes are told, so an open omp chat repaints in its matching theme.
+   Two seconds after a new background is learned, also right after start, `chats appearance` tells
+   each omp chat to read the terminal's colors again: herdr's server reports a change to a pane only
+   when it knew the previous appearance, which it does not for a client that just started.
 8. Build only: `SDKROOT`, when set, names the SDK for the libghostty-vt library link
    (`vendor/libghostty-vt/pkg/apple-sdk/native_link.zig`). See "Linker errors" below.
 

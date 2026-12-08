@@ -984,6 +984,9 @@ pub(crate) struct ClientShellState {
     pub(super) host_background: Option<crate::terminal_theme::RgbColor>,
     /// Fork (appearance): when the host terminal is next asked for its colors; see `tick_host_colors_poll`.
     pub(super) host_colors_poll_at: Option<std::time::Instant>,
+    /// Fork (appearance): when the omp chats are next told to read the terminal's colors; see
+    /// `tick_appearance_nudge`.
+    pub(super) appearance_nudge_at: Option<std::time::Instant>,
     pub(super) local_config_diagnostic: Option<String>,
     pub(super) config_diagnostic: Option<String>,
     pub(super) endpoint_error: Option<String>,
@@ -1151,6 +1154,7 @@ impl ClientShellState {
             host_appearance_explicit: false,
             host_background: None,
             host_colors_poll_at: None,
+            appearance_nudge_at: None,
             config_diagnostic: local_config_diagnostic.clone(),
             local_config_diagnostic,
             endpoint_error: None,
@@ -1923,6 +1927,22 @@ impl ClientShellState {
                 self.host_colors_poll_at = Some(now + EVERY);
                 due.is_some() // startup asked already
             }
+        }
+    }
+
+    /// Fork (appearance): a moment after a new host background was learned, runs `chats appearance`, which
+    /// tells each omp chat to read the terminal's colors again. The server reports an appearance change to a
+    /// pane only when it knew the previous appearance, which it does not after a client starts, so a chat
+    /// opened in light mode would stay light when this client starts on a dark terminal.
+    pub(crate) fn tick_appearance_nudge(&mut self, now: std::time::Instant) {
+        if self.appearance_nudge_at.is_none_or(|at| now < at) {
+            return;
+        }
+        self.appearance_nudge_at = None;
+        match self.host_appearance {
+            Some(crate::terminal_theme::HostAppearance::Dark) => self.run_chats(&["appearance", "dark"]),
+            Some(crate::terminal_theme::HostAppearance::Light) => self.run_chats(&["appearance", "light"]),
+            None => {}
         }
     }
 

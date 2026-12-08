@@ -280,6 +280,9 @@ impl ClientShellState {
                         outcome.query_host_theme |= self.host_background.is_some();
                         self.host_background = Some(color);
                         outcome.repaint = true;
+                        // The server needs a moment to pass the new colors to the panes.
+                        self.appearance_nudge_at =
+                            Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
                     }
                     if !self.host_appearance_explicit {
                         let appearance = color.inferred_appearance();

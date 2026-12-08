@@ -18,6 +18,7 @@ This is an unofficial fork. It is not affiliated with or endorsed by herdr or om
   code). A tab you rename by hand keeps your name.
 - **A status column**: a spinner while the chat works, a green ✓ when it finished and you have not
   looked yet, a red ● when it waits for you, else the time since its last activity (`12m`, `2h`, `3d`).
+- **The chat in front** is marked with a bar and a brighter name.
 - **Sections**: PINNED on top, then your groups, then CHATS. Unpinned chats sort latest first; other
   orders are tab order, needs you first, and by name.
 - **Right click a chat** for its menu: Pin or Unpin, Group..., Rename, Close, plus Move up and Move
