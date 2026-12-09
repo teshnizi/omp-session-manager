@@ -135,24 +135,39 @@ def omp_title(terminal_title):
 def follow_names(chats):
     """Rename each chat's tab to the name omp gave the chat, and update `name` in `chats` to match.
 
-    Per chat, STATE keeps `named` (the name set here), `was` (the tab's name before the first rename) and
-    `manual`: set once the tab carries another name than `named`, which means it was renamed by hand.
-    A manual tab keeps its name until `chats name auto`. A tab with several agents is left alone.
+    Per chat, STATE keeps `named` (the name set here), `tab` (the tab it was set on), `was` (the tab's name
+    before the first rename) and `manual`: set once that tab carries another name than `named`, which means
+    it was renamed by hand. A manual tab keeps its name until `chats name auto`.
+    A chat that turns up in another tab (resumed there) starts over: what was known about the old tab's name
+    says nothing about the new one. A tab with several agents is left alone.
     """
     shared = {chat["tab"] for chat in chats if sum(other["tab"] == chat["tab"] for other in chats) > 1}
     state = load_state()
     changed = False
     for chat in chats:
-        entry = state["chats"].get(chat["key"], {})
-        if entry.get("manual") or chat["tab"] in shared:
+        if chat["tab"] in shared:
             continue
-        if "named" in entry and chat["name"] != entry["named"]:
+        entry = state["chats"].get(chat["key"], {})
+        # An entry without `tab` is from a version that did not record it; there a "manual" on a tab that
+        # still has herdr's own name was a chat resumed in a new tab, not a rename by hand.
+        moved = entry.get("tab", chat["tab"]) != chat["tab"]
+        if moved or ("tab" not in entry and entry.get("manual") and chat["auto"]):
+            for known in ("named", "manual", "tab"):
+                entry.pop(known, None)
+            changed = True
+        if "tab" not in entry and ("named" in entry or entry.get("manual")):
+            entry["tab"] = chat["tab"]
+            changed = True
+        if entry.get("manual"):
+            continue
+        if "named" in entry and chat["name"] != entry["named"] and not chat["auto"]:
             entry["manual"] = changed = True
         elif chat["title"] and chat["title"] != chat["name"]:
             entry = state["chats"].setdefault(chat["key"], {})
             entry.setdefault("was", chat["name"])
             renamed = call("tab.rename", {"tab_id": chat["tab"], "label": chat["title"]})
             entry["named"] = chat["name"] = renamed.get("tab", {}).get("label", chat["title"])
+            entry["tab"] = chat["tab"]
             changed = True
     if changed:
         save_state(state)
@@ -175,6 +190,7 @@ def names_restore():
         if "was" in entry:
             call("tab.rename", {"tab_id": chat["tab"], "label": entry["was"]})
             entry["manual"] = True
+            entry["tab"] = chat["tab"]
     save_state(state)
 
 
@@ -183,6 +199,12 @@ def snapshot():
     tabs = call("tab.list")["tabs"]
     position = {tab["tab_id"]: index for index, tab in enumerate(tabs)}
     name = {tab["tab_id"]: tab["label"] for tab in tabs}
+    # herdr names a tab nobody named after its place in its space: "1", "2", ...
+    auto, place_in_space = set(), {}
+    for tab in tabs:
+        place_in_space[tab["workspace_id"]] = place_in_space.get(tab["workspace_id"], 0) + 1
+        if tab["label"] == str(place_in_space[tab["workspace_id"]]):
+            auto.add(tab["tab_id"])
     chats = []
     for pane in call("pane.list")["panes"]:
         if not pane.get("agent"):
@@ -199,6 +221,7 @@ def snapshot():
             # The session file outlives a restart and a rename, so pins and groups follow the conversation.
             "key": session or pane["terminal_id"],
             "name": name.get(pane["tab_id"], pane["pane_id"]),
+            "auto": pane["tab_id"] in auto,
             "title": omp_title(pane.get("terminal_title")),
             "status": pane.get("agent_status") or "unknown",
             "position": position.get(pane["tab_id"], len(tabs)),
