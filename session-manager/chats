@@ -20,6 +20,7 @@ The daemon also names each chat's tab after the chat's name in omp; see follow_n
 The rows that show the tokens are in ~/.config/herdr/config.toml under [ui.sidebar.agents].
 """
 import argparse
+import datetime
 import glob
 import json
 import os
@@ -194,6 +195,48 @@ def names_restore():
     save_state(state)
 
 
+CONVERSATION_ROLES = {"user", "assistant", "toolResult"}
+_last_message = {}  # session path -> ((size, mtime), time of its last message)
+
+
+def last_message_time(session):
+    """When the conversation last moved: the timestamp of the session's last user, assistant or tool
+    message. Not the file's mtime: omp appends entries when a chat exits and when it resumes, so a
+    restart would make every chat look active just now."""
+    try:
+        info = os.stat(session)
+    except (OSError, TypeError):
+        return None
+    stamp = (info.st_size, info.st_mtime)
+    cached = _last_message.get(session)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    found = None
+    with open(session, "rb") as handle:
+        end, carry, chunk = info.st_size, b"", 256 * 1024
+        while end > 0 and found is None:
+            start = max(0, end - chunk)
+            handle.seek(start)
+            block = handle.read(end - start) + carry
+            lines = block.split(b"\n")
+            carry = lines.pop(0) if start > 0 else b""  # may be cut; finish it with the next block
+            for line in reversed(lines):
+                if b'"type":"message"' not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if (entry.get("message") or {}).get("role") in CONVERSATION_ROLES and entry.get("timestamp"):
+                    found = datetime.datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp()
+                    break
+            end = start
+    if found is None:
+        found = info.st_mtime  # a new chat with nothing said yet
+    _last_message[session] = (stamp, found)
+    return found
+
+
 def snapshot():
     """Every agent pane, with its tab's name and position in the tab bar and its name in omp."""
     tabs = call("tab.list")["tabs"]
@@ -210,10 +253,7 @@ def snapshot():
         if not pane.get("agent"):
             continue
         session = (pane.get("agent_session") or {}).get("value")
-        try:
-            active = os.stat(session).st_mtime
-        except (OSError, TypeError):
-            active = None
+        active = last_message_time(session)
         chats.append({
             "pane": pane["pane_id"],
             "tab": pane["tab_id"],
