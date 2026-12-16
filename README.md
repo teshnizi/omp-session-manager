@@ -67,7 +67,7 @@ updates everything in place.
 To pass an option through curl: `curl -fsSL <the URL above> | bash -s -- --omp-extras`.
 
 If you already use herdr: `omp-sessions` reads the same config and talks to the same server as a
-stock herdr 0.9.3, so you can attach it to sessions that are already running. A config that already
+stock herdr 0.9.3 to 0.9.5, so you can attach it to sessions that are already running. A config that already
 sets `[ui.sidebar.agents]` is left alone, and the installer tells you what to paste.
 
 ## Use
@@ -109,7 +109,7 @@ Both apply to chats started afterwards.
   collapse the sidebar to reach such a tab.
 - The list is drawn from values the `chats` daemon sets every second or so. If the list is empty, the
   daemon is not running: see `~/Library/Logs/omp-session-manager.log`.
-- Built on herdr 0.9.3. It does not update itself; run the installer again for a newer release.
+- Built on herdr 0.9.5. It does not update itself; run the installer again for a newer release.
 - The ready-built program is not signed with an Apple developer ID. Installed with the command
   above it runs as is; a copy downloaded with a browser is quarantined by macOS until you clear it
   (`xattr -d com.apple.quarantine <file>`).
