@@ -3,6 +3,7 @@
 #
 #   omp-sessions  the modified herdr                          -> ~/.local/bin/omp-sessions
 #   chats         the helper that keeps the chat list         -> ~/.local/bin/chats
+#   herdr         a link to omp-sessions, for omp's /fork tab -> ~/.local/bin/herdr
 #   sidebar rows  a marked block in herdr's config            -> ~/.config/herdr/config.toml
 #   background job that keeps `chats daemon` running          -> ~/Library/LaunchAgents/
 #   herdr's omp integration, when omp is installed            -> ~/.omp/agent/extensions/
@@ -75,6 +76,15 @@ for pair in "$binary:omp-sessions" "$src/chats:chats"; do
 	mv -f "$BIN_DIR/.${pair##*:}.new" "$BIN_DIR/${pair##*:}"
 done
 say "Installed $BIN_DIR/omp-sessions and $BIN_DIR/chats"
+
+# omp's `/fork tab` and `/fork pane` run the command `herdr`. The link makes them work without a stock
+# herdr installed. A `herdr` file of your own in the same folder is left alone.
+if [ ! -e "$BIN_DIR/herdr" ] || [ "$(readlink "$BIN_DIR/herdr" 2>/dev/null)" = "$BIN_DIR/omp-sessions" ]; then
+	ln -sfn "$BIN_DIR/omp-sessions" "$BIN_DIR/herdr"
+	say "Linked $BIN_DIR/herdr to omp-sessions"
+else
+	say "Left $BIN_DIR/herdr alone: it is not a link to omp-sessions"
+fi
 
 # The sidebar rows: a marked block appended to herdr's config, replaced on update. A config that already
 # defines the agent rows outside the block is left alone.

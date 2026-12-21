@@ -133,6 +133,65 @@ def omp_title(terminal_title):
     return fit(" ".join(filter(None, found.groups())).strip(), MAX_NAME) if found else None
 
 
+_fork_checked = set()  # session keys already looked at for a fork origin
+_last_tab_keys = {}  # tab id -> session keys seen in it at the previous scan
+
+
+def fork_parent(session):
+    """The session a chat was forked from: `parentSession` in the header at the top of its file."""
+    try:
+        with open(session, "rb") as handle:
+            head = handle.read(64 * 1024)
+    except (OSError, TypeError):
+        return None
+    for line in head.split(b"\n")[:5]:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and entry.get("type") == "session":
+            return entry.get("parentSession")
+    return None
+
+
+def adopt_forks(chats):
+    """Give a new fork the place of the chat it came from.
+
+    A fork in its own tab (`/fork tab`, `/fork pane`) joins its original's group, never its pin. A fork
+    that replaced its original in the same tab (plain `/fork`) takes over all of it: pin, group and name,
+    since STATE keys chats by session file and the tab now shows a new one.
+    """
+    global _last_tab_keys
+    state = load_state()
+    open_keys = {chat["key"] for chat in chats}
+    changed = False
+    for chat in chats:
+        key = chat["key"]
+        if key in _fork_checked:
+            continue
+        _fork_checked.add(key)
+        if key in state["chats"]:
+            continue
+        parent = fork_parent(key)
+        saved = state["chats"].get(parent) if parent else None
+        if not saved:
+            continue
+        in_place = parent not in open_keys and (
+            parent in _last_tab_keys.get(chat["tab"], ()) or saved.get("tab") == chat["tab"])
+        if in_place:
+            state["chats"][key] = dict(saved)
+        elif saved.get("group"):
+            state["chats"][key] = {"group": saved["group"]}
+        else:
+            continue
+        changed = True
+    _last_tab_keys = {}
+    for chat in chats:
+        _last_tab_keys.setdefault(chat["tab"], set()).add(chat["key"])
+    if changed:
+        save_state(state)
+
+
 def follow_names(chats):
     """Rename each chat's tab to the name omp gave the chat, and update `name` in `chats` to match.
 
@@ -415,6 +474,7 @@ def daemon():
                 changed = state_mtime()
                 if now >= next_scan or changed != seen_state:
                     chats = snapshot()[0]
+                    adopt_forks(chats)
                     follow_names(chats)
                     seen_state = state_mtime()  # follow_names may have written the state
                     state = load_state()

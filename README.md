@@ -32,6 +32,9 @@ This is an unofficial fork. It is not affiliated with or endorsed by herdr or om
   is ordered by hand.
 - **"+ new chat"** at the top of the list opens a tab in the folder of the chat in front and starts
   `omp` in it.
+- **Forks**: omp's `/fork tab` opens the fork as a new chat, and the list puts it in its original's
+  group (not pinned). A plain `/fork` replaces the chat in the same tab and keeps its pin, group and
+  name.
 - **Light and dark**: when the Mac switches appearance, the sidebar and every open omp chat follow
   within a few seconds, also in Terminal.app, which does not announce the change itself, and also
   when the switch happened while the window was closed. For the
@@ -56,7 +59,8 @@ Then start it:
     omp-sessions
 
 The installer puts two commands in `~/.local/bin` (`omp-sessions`, the modified herdr, and `chats`,
-the helper), appends a marked block with the sidebar rows to `~/.config/herdr/config.toml` (your
+the helper) and a link `herdr` to `omp-sessions` there, which omp's `/fork tab` runs (a `herdr` file
+of your own in that folder is left alone). It appends a marked block with the sidebar rows to `~/.config/herdr/config.toml` (your
 file is saved first as `config.toml.before-omp-session-manager`), starts a background job that keeps
 `chats daemon` running, and installs herdr's omp integration if it is missing. Running it again
 updates everything in place.

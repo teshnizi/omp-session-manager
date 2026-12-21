@@ -39,6 +39,10 @@ for pair in "quiet-tool-rows.ts:extensions/quiet-tool-rows.ts" "TITLE_SYSTEM.md:
 	fi
 done
 
+if [ "$(readlink "$BIN_DIR/herdr" 2>/dev/null)" = "$BIN_DIR/omp-sessions" ]; then
+	rm -f "$BIN_DIR/herdr"
+	say "Removed the link $BIN_DIR/herdr"
+fi
 rm -f "$BIN_DIR/omp-sessions" "$BIN_DIR/chats"
 say "Removed $BIN_DIR/omp-sessions and $BIN_DIR/chats"
 if [ -f "$OMP_DIR/extensions/herdr-omp-agent-state.ts" ]; then
