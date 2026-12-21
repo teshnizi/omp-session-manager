@@ -32,9 +32,9 @@ This is an unofficial fork. It is not affiliated with or endorsed by herdr or om
   is ordered by hand.
 - **"+ new chat"** at the top of the list opens a tab in the folder of the chat in front and starts
   `omp` in it.
-- **Forks**: omp's `/fork tab` opens the fork as a new chat, and the list puts it in its original's
-  group (not pinned). A plain `/fork` replaces the chat in the same tab and keeps its pin, group and
-  name.
+- **Forks**: a fork joins its original's group (not pinned), and the original stays open. omp's
+  `/fork tab` opens the fork in a new tab. A plain `/fork` turns the chat's own tab into the fork; the
+  original then opens again in a new tab right after it, with its pin, group and name.
 - **Light and dark**: when the Mac switches appearance, the sidebar and every open omp chat follow
   within a few seconds, also in Terminal.app, which does not announce the change itself, and also
   when the switch happened while the window was closed. For the

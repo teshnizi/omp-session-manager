@@ -26,6 +26,7 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import signal
 import socket
@@ -36,6 +37,7 @@ import unicodedata
 SOCK = os.environ.get("HERDR_SOCKET_PATH") or os.path.expanduser("~/.config/herdr/herdr.sock")
 STATE = os.path.expanduser("~/.config/chats/state.json")
 HERDR_CONFIG = os.path.expanduser("~/.config/herdr/config.toml")
+OMP_SESSIONS = os.path.expanduser("~/.omp/agent/sessions")
 HERDR_PREFS = os.path.expanduser("~/.local/state/herdr/client-shell/local-*.json")
 SOURCE = "user:chats"
 TTL_MS = 6000
@@ -135,31 +137,69 @@ def omp_title(terminal_title):
 
 _fork_checked = set()  # session keys already looked at for a fork origin
 _last_tab_keys = {}  # tab id -> session keys seen in it at the previous scan
+FRESH_FORK = 120  # seconds: a fork made longer ago than this was resumed, not just made
 
 
-def fork_parent(session):
-    """The session a chat was forked from: `parentSession` in the header at the top of its file."""
+def session_header(session):
+    """The `session` entry near the top of an omp session file, or {}."""
     try:
         with open(session, "rb") as handle:
             head = handle.read(64 * 1024)
     except (OSError, TypeError):
-        return None
+        return {}
     for line in head.split(b"\n")[:5]:
         try:
             entry = json.loads(line)
         except ValueError:
             continue
         if isinstance(entry, dict) and entry.get("type") == "session":
-            return entry.get("parentSession")
+            return entry
+    return {}
+
+
+def session_file(ref, near):
+    """The file of the session `ref` names: a path, or a session id (omp 19.8 and later), whose file is
+    `<time>_<id>.jsonl`, most likely in the folder of `near`."""
+    if not ref or os.path.isabs(ref):
+        return ref
+    pattern = "*_%s.jsonl" % glob.escape(ref)
+    for folder in (os.path.dirname(near), os.path.join(OMP_SESSIONS, "*")):
+        found = glob.glob(os.path.join(folder, pattern))
+        if found:
+            return found[0]
     return None
 
 
-def adopt_forks(chats):
-    """Give a new fork the place of the chat it came from.
+def made_within(header, seconds):
+    try:
+        made = datetime.datetime.fromisoformat(header["timestamp"].replace("Z", "+00:00"))
+    except (KeyError, AttributeError, ValueError):
+        return False
+    return time.time() - made.timestamp() < seconds
 
-    A fork in its own tab (`/fork tab`, `/fork pane`) joins its original's group, never its pin. A fork
-    that replaced its original in the same tab (plain `/fork`) takes over all of it: pin, group and name,
-    since STATE keys chats by session file and the tab now shows a new one.
+
+def reopen(session, beside, name):
+    """Start the chat `session` again in a new tab named `name`, right after the tab of `beside`, in the
+    folder it ran in, and leave the tab in front where it is. Returns the new tab's id."""
+    in_space = [tab["tab_id"] for tab in call("tab.list")["tabs"] if tab["workspace_id"] == beside["workspace"]]
+    where = {"workspace_id": beside["workspace"], "focus": False, "label": name}
+    folder = session_header(session).get("cwd")
+    if folder and os.path.isdir(folder):
+        where["cwd"] = folder
+    created = call("tab.create", where)
+    tab = created["tab"]["tab_id"]
+    call("tab.move", {"tab_id": tab, "insert_index": in_space.index(beside["tab"]) + 1})
+    command = "%s --resume %s\r" % (load_state()["new_chat"], shlex.quote(session))
+    call("pane.send_text", {"pane_id": created["root_pane"]["pane_id"], "text": command})
+    return tab
+
+
+def adopt_forks(chats):
+    """Put each new fork beside the chat it came from, in its group, never with its pin or name.
+
+    A plain `/fork` turns the chat's own tab into the fork. The original then starts again in a new tab right
+    after it, and keeps its pin, group and name there, since STATE keys chats by session file. A fork in its
+    own tab (`/fork tab`, `/fork pane`) leaves the original where it was.
     """
     global _last_tab_keys
     state = load_state()
@@ -172,19 +212,23 @@ def adopt_forks(chats):
         _fork_checked.add(key)
         if key in state["chats"]:
             continue
-        parent = fork_parent(key)
-        saved = state["chats"].get(parent) if parent else None
-        if not saved:
+        header = session_header(key)
+        parent = session_file(header.get("parentSession"), key)
+        if not parent:
             continue
-        in_place = parent not in open_keys and (
-            parent in _last_tab_keys.get(chat["tab"], ()) or saved.get("tab") == chat["tab"])
-        if in_place:
-            state["chats"][key] = dict(saved)
-        elif saved.get("group"):
+        saved = state["chats"].get(parent, {})
+        replaced = (header.get("forkTrigger", "fork") == "fork" and parent not in open_keys
+                    and made_within(header, FRESH_FORK)
+                    and (parent in _last_tab_keys.get(chat["tab"], ()) or saved.get("tab") == chat["tab"]))
+        if replaced:
+            tab = reopen(parent, chat, chat["name"])
+            _fork_checked.add(parent)  # the original, back in its new tab, is no fork of its own origin
+            if parent in state["chats"]:
+                saved["tab"] = tab  # the original's name moved with it: not a tab renamed by hand
+                changed = True
+        if saved.get("group"):
             state["chats"][key] = {"group": saved["group"]}
-        else:
-            continue
-        changed = True
+            changed = True
     _last_tab_keys = {}
     for chat in chats:
         _last_tab_keys.setdefault(chat["tab"], set()).add(chat["key"])
